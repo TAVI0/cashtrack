@@ -178,20 +178,25 @@ function StatCard({
   wide?: boolean;
   onPress?: () => void;
 }) {
-  const content = (
-    <View style={[styles.card, wide && styles.cardWide]}>
+  const widthStyle = wide ? styles.cardWide : styles.cardHalf;
+  const inner = (
+    <>
       <Text style={styles.cardLabel}>{label}</Text>
       <Text style={[styles.cardValue, { color }]}>{value}</Text>
-    </View>
+    </>
   );
   if (onPress) {
     return (
-      <TouchableOpacity style={[styles.cardTap, wide && styles.cardWide]} onPress={onPress} activeOpacity={0.75}>
-        {content}
+      <TouchableOpacity
+        style={[styles.card, widthStyle]}
+        onPress={onPress}
+        activeOpacity={0.75}
+      >
+        {inner}
       </TouchableOpacity>
     );
   }
-  return content;
+  return <View style={[styles.card, widthStyle]}>{inner}</View>;
 }
 
 const styles = StyleSheet.create({
@@ -227,16 +232,15 @@ const styles = StyleSheet.create({
     flexWrap: 'wrap',
     gap: 12,
   },
-  cardTap: {
-    width: '47%',
-  },
   card: {
     backgroundColor: colors.bgElevated,
     borderRadius: 12,
     padding: 16,
-    width: '47%',
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  cardHalf: {
+    width: '47%',
   },
   cardWide: {
     width: '100%',

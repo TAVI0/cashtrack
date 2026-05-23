@@ -1,5 +1,6 @@
-import { useState } from 'react';
-import { colors } from '../../lib/theme';
+import { useState, useEffect, useRef } from 'react';
+import { useLocalSearchParams } from 'expo-router';
+import { colors } from '../lib/theme';
 import {
   View,
   Text,
@@ -17,9 +18,9 @@ import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
-import { extractReceipt } from '../../lib/extractReceipt';
-import { insertReceipt, findRecentDuplicate } from '../../lib/receipts';
-import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
+import { extractReceipt } from '../lib/extractReceipt';
+import { insertReceipt, findRecentDuplicate } from '../lib/receipts';
+import { schedulePendingReminderIfNeeded } from '../lib/notifications';
 
 type LastResult = { status: string; needsReview: 0 | 1 } | null;
 
@@ -32,10 +33,23 @@ async function persistImage(pickerUri: string, id: string): Promise<string> {
 }
 
 export default function CaptureScreen() {
+  const { source } = useLocalSearchParams<{ source?: 'camera' | 'library' }>();
   const [loading, setLoading] = useState(false);
   const [lastResult, setLastResult] = useState<LastResult>(null);
   const [pickedUri, setPickedUri] = useState<string | null>(null);
   const [note, setNote] = useState('');
+  const autoPicked = useRef(false);
+
+  // Si llegamos con ?source=camera o ?source=library, disparamos el picker
+  // automáticamente al entrar — el usuario ya eligió en el home.
+  useEffect(() => {
+    if (autoPicked.current) return;
+    if (source === 'camera' || source === 'library') {
+      autoPicked.current = true;
+      handlePick(source);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [source]);
 
   async function handlePick(source: 'camera' | 'library') {
     if (source === 'camera') {

@@ -22,15 +22,6 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="capture"
-        options={{
-          title: 'Capturar',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="camera" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
         name="history"
         options={{
           title: 'Historial',
@@ -40,11 +31,11 @@ export default function TabsLayout() {
         }}
       />
       <Tabs.Screen
-        name="pending"
+        name="stats"
         options={{
-          title: 'Pendientes',
+          title: 'Stats',
           tabBarIcon: ({ color, size }) => (
-            <Ionicons name="time" color={color} size={size} />
+            <Ionicons name="bar-chart" color={color} size={size} />
           ),
         }}
       />
@@ -54,15 +45,6 @@ export default function TabsLayout() {
           title: 'Ajustes',
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="settings-outline" color={color} size={size} />
-          ),
-        }}
-      />
-      <Tabs.Screen
-        name="stats"
-        options={{
-          title: 'Stats',
-          tabBarIcon: ({ color, size }) => (
-            <Ionicons name="bar-chart" color={color} size={size} />
           ),
         }}
       />

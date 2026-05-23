@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { colors } from '../../lib/theme';
-import { listReceipts } from '../../lib/receipts';
+import { listReceipts, listPending } from '../../lib/receipts';
 import ReceiptCard from '../../components/ReceiptCard';
 import type { Receipt, Status } from '../../lib/types';
 
@@ -56,10 +56,12 @@ function getDateRange(df: DateFilter): { from: string; to: string } | null {
 export default function HistoryScreen() {
   const router = useRouter();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
+  const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
+  const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -68,8 +70,12 @@ export default function HistoryScreen() {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const rows = await listReceipts({ limit: 200 });
+      const [rows, pendings] = await Promise.all([
+        listReceipts({ limit: 200 }),
+        listPending().catch(() => []),
+      ]);
       setReceipts(rows);
+      setPendingCount(pendings.length);
     } finally {
       if (isRefresh) setRefreshing(false);
       else setLoading(false);
@@ -82,7 +88,6 @@ export default function HistoryScreen() {
     }, [load]),
   );
 
-  // Debounce search query by 200ms
   useEffect(() => {
     if (debounceRef.current) clearTimeout(debounceRef.current);
     debounceRef.current = setTimeout(() => {
@@ -93,17 +98,15 @@ export default function HistoryScreen() {
     };
   }, [searchQuery]);
 
-  const visible = receipts.filter((r) => {
-    // Status filter
-    if (filter !== 'all' && r.status !== filter) return false;
+  const activeFilterCount =
+    (filter !== 'all' ? 1 : 0) + (dateFilter !== 'all' ? 1 : 0);
 
-    // Date filter
+  const visible = receipts.filter((r) => {
+    if (filter !== 'all' && r.status !== filter) return false;
     const range = getDateRange(dateFilter);
     if (range) {
       if (r.created_at < range.from || r.created_at >= range.to) return false;
     }
-
-    // Search filter
     if (debouncedSearch.trim()) {
       const q = debouncedSearch.toLowerCase();
       const haystack = [
@@ -118,71 +121,116 @@ export default function HistoryScreen() {
         .toLowerCase();
       if (!haystack.includes(q)) return false;
     }
-
     return true;
   });
 
   return (
     <View style={styles.container}>
-      <Text style={styles.title}>Historial</Text>
-
-      {/* Search bar */}
-      <View style={styles.searchRow}>
-        <TextInput
-          style={styles.searchInput}
-          value={searchQuery}
-          onChangeText={setSearchQuery}
-          placeholder="Buscar por nombre, descripción, categoría…"
-          placeholderTextColor={colors.textMuted}
-          returnKeyType="search"
-          clearButtonMode="never"
-        />
-        {searchQuery.length > 0 && (
+      <View style={styles.titleRow}>
+        <Text style={styles.title}>Historial</Text>
+        {pendingCount > 0 && (
           <TouchableOpacity
-            style={styles.clearBtn}
-            onPress={() => setSearchQuery('')}
-            activeOpacity={0.7}
+            style={styles.pendingBadge}
+            onPress={() => router.push('/pending')}
+            activeOpacity={0.75}
           >
-            <Text style={styles.clearBtnText}>✕</Text>
+            <Text style={styles.pendingBadgeIcon}>ⓘ</Text>
+            <Text style={styles.pendingBadgeText}>
+              {pendingCount} pendiente{pendingCount === 1 ? '' : 's'}
+            </Text>
           </TouchableOpacity>
         )}
       </View>
 
-      {/* Date filter chips */}
-      <ScrollView
-        horizontal
-        showsHorizontalScrollIndicator={false}
-        contentContainerStyle={styles.dateChipRow}
-      >
-        {DATE_FILTERS.map(({ key, label }) => (
-          <TouchableOpacity
-            key={key}
-            style={[styles.chip, dateFilter === key && styles.chipActive]}
-            onPress={() => setDateFilter(key)}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.chipText, dateFilter === key && styles.chipTextActive]}>
-              {label}
-            </Text>
-          </TouchableOpacity>
-        ))}
-      </ScrollView>
+      <View style={styles.searchRow}>
+        <View style={styles.searchInputWrap}>
+          <TextInput
+            style={styles.searchInput}
+            value={searchQuery}
+            onChangeText={setSearchQuery}
+            placeholder="Buscar comprobante…"
+            placeholderTextColor={colors.textMuted}
+            returnKeyType="search"
+            clearButtonMode="never"
+          />
+          {searchQuery.length > 0 && (
+            <TouchableOpacity
+              style={styles.clearBtn}
+              onPress={() => setSearchQuery('')}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.clearBtnText}>✕</Text>
+            </TouchableOpacity>
+          )}
+        </View>
 
-      {/* Status filter chips */}
-      <View style={styles.chipRow}>
-        {FILTERS.map(({ key, label }) => (
-          <TouchableOpacity
-            key={key}
-            style={[styles.chip, filter === key && styles.chipActive]}
-            onPress={() => setFilter(key)}
-            activeOpacity={0.75}
-          >
-            <Text style={[styles.chipText, filter === key && styles.chipTextActive]}>
-              {label}
-            </Text>
-          </TouchableOpacity>
-        ))}
+        <TouchableOpacity
+          style={[styles.filtersBtn, (filtersOpen || activeFilterCount > 0) && styles.filtersBtnActive]}
+          onPress={() => setFiltersOpen((v) => !v)}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.filtersBtnText, (filtersOpen || activeFilterCount > 0) && styles.filtersBtnTextActive]}>
+            ☰ Filtros{activeFilterCount > 0 ? ` (${activeFilterCount})` : ''}
+          </Text>
+        </TouchableOpacity>
       </View>
+
+      {filtersOpen && (
+        <View style={styles.filtersPanel}>
+          <Text style={styles.filtersGroupLabel}>Período</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            {DATE_FILTERS.map(({ key, label }) => (
+              <TouchableOpacity
+                key={key}
+                style={[styles.chip, dateFilter === key && styles.chipActive]}
+                onPress={() => setDateFilter(key)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.chipText, dateFilter === key && styles.chipTextActive]}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          <Text style={styles.filtersGroupLabel}>Estado</Text>
+          <ScrollView
+            horizontal
+            showsHorizontalScrollIndicator={false}
+            contentContainerStyle={styles.chipRow}
+          >
+            {FILTERS.map(({ key, label }) => (
+              <TouchableOpacity
+                key={key}
+                style={[styles.chip, filter === key && styles.chipActive]}
+                onPress={() => setFilter(key)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.chipText, filter === key && styles.chipTextActive]}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </ScrollView>
+
+          {activeFilterCount > 0 && (
+            <TouchableOpacity
+              style={styles.clearFiltersBtn}
+              onPress={() => {
+                setFilter('all');
+                setDateFilter('all');
+              }}
+              activeOpacity={0.7}
+            >
+              <Text style={styles.clearFiltersText}>Limpiar filtros</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+      )}
 
       {loading ? (
         <ActivityIndicator size="large" color={colors.accent} style={styles.spinner} />
@@ -201,9 +249,9 @@ export default function HistoryScreen() {
           refreshing={refreshing}
           ListEmptyComponent={
             <Text style={styles.empty}>
-              {debouncedSearch || filter !== 'all' || dateFilter !== 'all'
+              {debouncedSearch || activeFilterCount > 0
                 ? 'No hay comprobantes que coincidan con la búsqueda.'
-                : 'Todavía no hay comprobantes. Capturá uno desde la pestaña Capturar.'}
+                : 'Todavía no hay comprobantes. Agregá uno desde el Inicio.'}
             </Text>
           }
         />
@@ -218,18 +266,50 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
     paddingTop: 56,
   },
+  titleRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    marginBottom: 12,
+  },
   title: {
     fontSize: 22,
     fontWeight: 'bold',
-    marginBottom: 12,
-    paddingHorizontal: 16,
     color: colors.text,
+  },
+  pendingBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: colors.statusPendingBg,
+    borderColor: colors.statusPendingText,
+    borderWidth: 1,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 999,
+  },
+  pendingBadgeIcon: {
+    color: colors.statusPendingText,
+    fontSize: 15,
+    fontWeight: '700',
+  },
+  pendingBadgeText: {
+    color: colors.statusPendingText,
+    fontSize: 12,
+    fontWeight: '600',
   },
   searchRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginHorizontal: 16,
+    gap: 8,
+    paddingHorizontal: 16,
     marginBottom: 10,
+  },
+  searchInputWrap: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
     borderWidth: 1,
     borderColor: colors.border,
     borderRadius: 10,
@@ -251,24 +331,56 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontWeight: '600',
   },
-  dateChipRow: {
-    paddingHorizontal: 16,
+  filtersBtn: {
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    borderRadius: 10,
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  filtersBtnActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  filtersBtnText: {
+    fontSize: 13,
+    color: colors.text,
+    fontWeight: '600',
+  },
+  filtersBtnTextActive: {
+    color: colors.accentText,
+  },
+  filtersPanel: {
+    backgroundColor: colors.bgElevated,
+    marginHorizontal: 16,
+    borderRadius: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingVertical: 12,
+    paddingHorizontal: 12,
+    marginBottom: 10,
     gap: 8,
-    marginBottom: 8,
-    flexDirection: 'row',
+  },
+  filtersGroupLabel: {
+    fontSize: 12,
+    color: colors.textMuted,
+    fontWeight: '600',
+    marginTop: 4,
+    marginLeft: 4,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
   },
   chipRow: {
     flexDirection: 'row',
-    paddingHorizontal: 16,
     gap: 8,
-    marginBottom: 12,
-    flexWrap: 'wrap',
+    paddingHorizontal: 4,
   },
   chip: {
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: colors.bgElevated,
+    backgroundColor: colors.bgInput,
     borderWidth: 1,
     borderColor: colors.border,
   },
@@ -283,6 +395,16 @@ const styles = StyleSheet.create({
   },
   chipTextActive: {
     color: colors.accentText,
+  },
+  clearFiltersBtn: {
+    alignSelf: 'flex-end',
+    paddingHorizontal: 10,
+    paddingVertical: 4,
+  },
+  clearFiltersText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    textDecorationLine: 'underline',
   },
   list: {
     paddingHorizontal: 16,

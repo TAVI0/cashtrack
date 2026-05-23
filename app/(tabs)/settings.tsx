@@ -11,7 +11,7 @@ import {
   Platform,
   Switch,
 } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { colors } from '../../lib/theme';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { Ionicons } from '@expo/vector-icons';
@@ -261,6 +261,23 @@ function PrivacySection() {
   );
 }
 
+function DataSection() {
+  const router = useRouter();
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>Datos</Text>
+      <TouchableOpacity
+        style={[styles.row, { borderBottomWidth: 0 }]}
+        onPress={() => router.push('/export')}
+        activeOpacity={0.7}
+      >
+        <Text style={[styles.rowText, { flex: 1 }]}>⤓  Exportar CSV</Text>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      </TouchableOpacity>
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
@@ -270,6 +287,7 @@ export default function SettingsScreen() {
       <LookupSection kind="payment_method" title="Métodos de pago" />
       <LookupSection kind="payment_type" title="Tipos de operación" />
       <LookupSection kind="document_type" title="Tipos de documento" />
+      <DataSection />
     </ScrollView>
   );
 }

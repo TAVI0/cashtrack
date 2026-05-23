@@ -7,6 +7,8 @@ import {
   RefreshControl,
   TouchableOpacity,
   Alert,
+  Modal,
+  Pressable,
 } from 'react-native';
 import { colors } from '../../lib/theme';
 import { useState, useCallback } from 'react';
@@ -26,6 +28,7 @@ export default function DashboardScreen() {
   const [categories, setCategories] = useState<CategoryBreakdown[]>([]);
   const { hidden } = useHideAmounts();
   const [refreshing, setRefreshing] = useState(false);
+  const [addOpen, setAddOpen] = useState(false);
 
   const loadData = useCallback(async () => {
     const [s, c] = await Promise.all([
@@ -46,6 +49,12 @@ export default function DashboardScreen() {
     setRefreshing(true);
     await loadData();
     setRefreshing(false);
+  }
+
+  function go(path: '/receipt/new' | '/capture?source=camera' | '/capture?source=library') {
+    setAddOpen(false);
+    // small delay so the modal close animation doesn't fight with navigation
+    setTimeout(() => router.push(path as never), 50);
   }
 
   function handleClearAll() {
@@ -74,22 +83,13 @@ export default function DashboardScreen() {
     >
       <Text style={styles.title}>Comprobantes</Text>
 
-      <View style={styles.actionRow}>
-        <TouchableOpacity
-          style={styles.actionBtn}
-          onPress={() => router.push('/receipt/new')}
-          activeOpacity={0.75}
-        >
-          <Text style={styles.actionBtnText}>＋  Cargar manual</Text>
-        </TouchableOpacity>
-        <TouchableOpacity
-          style={[styles.actionBtn, styles.actionBtnSecondary]}
-          onPress={() => router.push('/export')}
-          activeOpacity={0.75}
-        >
-          <Text style={[styles.actionBtnText, styles.actionBtnTextSecondary]}>⤓  Exportar CSV</Text>
-        </TouchableOpacity>
-      </View>
+      <TouchableOpacity
+        style={styles.primaryAdd}
+        onPress={() => setAddOpen(true)}
+        activeOpacity={0.85}
+      >
+        <Text style={styles.primaryAddText}>＋  Agregar comprobante</Text>
+      </TouchableOpacity>
 
       {stats === null ? (
         <ActivityIndicator size="large" color={colors.accent} />
@@ -97,8 +97,12 @@ export default function DashboardScreen() {
         <>
           <View style={styles.grid}>
             <StatCard label="Total" value={String(stats.total)} />
-            <StatCard label="Confirmados" value={String(stats.confirmed)} color={colors.statusConfirmedText} />
-            <StatCard label="Pendientes" value={String(stats.pending)} color={colors.statusPendingText} />
+            <StatCard
+              label="Pendientes"
+              value={String(stats.pending)}
+              color={stats.pending > 0 ? colors.statusPendingText : colors.textMuted}
+              onPress={() => router.push('/pending')}
+            />
             <StatCard
               label="Balance del mes"
               value={hidden ? '••••••' : (stats.monthTotal >= 0 ? `+$${stats.monthTotal.toFixed(2)}` : `-$${Math.abs(stats.monthTotal).toFixed(2)}`)}
@@ -131,6 +135,32 @@ export default function DashboardScreen() {
           )}
         </>
       )}
+
+      {/* Add sheet */}
+      <Modal
+        visible={addOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAddOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setAddOpen(false)}>
+          <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>¿Cómo querés agregar el comprobante?</Text>
+            <TouchableOpacity style={styles.sheetBtn} onPress={() => go('/capture?source=camera')} activeOpacity={0.8}>
+              <Text style={styles.sheetBtnText}>📷  Tomar foto</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetBtn} onPress={() => go('/capture?source=library')} activeOpacity={0.8}>
+              <Text style={styles.sheetBtnText}>🖼  Elegir de galería</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={[styles.sheetBtn, styles.sheetBtnSecondary]} onPress={() => go('/receipt/new')} activeOpacity={0.8}>
+              <Text style={[styles.sheetBtnText, styles.sheetBtnTextSecondary]}>✏️  Cargar manualmente</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetCancel} onPress={() => setAddOpen(false)} activeOpacity={0.8}>
+              <Text style={styles.sheetCancelText}>Cancelar</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
     </ScrollView>
   );
 }
@@ -140,18 +170,28 @@ function StatCard({
   value,
   color = colors.text,
   wide = false,
+  onPress,
 }: {
   label: string;
   value: string;
   color?: string;
   wide?: boolean;
+  onPress?: () => void;
 }) {
-  return (
+  const content = (
     <View style={[styles.card, wide && styles.cardWide]}>
       <Text style={styles.cardLabel}>{label}</Text>
       <Text style={[styles.cardValue, { color }]}>{value}</Text>
     </View>
   );
+  if (onPress) {
+    return (
+      <TouchableOpacity style={[styles.cardTap, wide && styles.cardWide]} onPress={onPress} activeOpacity={0.75}>
+        {content}
+      </TouchableOpacity>
+    );
+  }
+  return content;
 }
 
 const styles = StyleSheet.create({
@@ -170,35 +210,25 @@ const styles = StyleSheet.create({
     marginBottom: 16,
     color: colors.text,
   },
-  actionRow: {
-    flexDirection: 'row',
-    gap: 10,
-    marginBottom: 20,
-  },
-  actionBtn: {
-    flex: 1,
+  primaryAdd: {
     backgroundColor: colors.accent,
-    paddingVertical: 12,
-    borderRadius: 10,
+    paddingVertical: 18,
+    borderRadius: 12,
     alignItems: 'center',
+    marginBottom: 24,
   },
-  actionBtnSecondary: {
-    backgroundColor: colors.bgElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  actionBtnText: {
+  primaryAddText: {
     color: colors.accentText,
-    fontSize: 14,
-    fontWeight: '600',
-  },
-  actionBtnTextSecondary: {
-    color: colors.text,
+    fontSize: 17,
+    fontWeight: '700',
   },
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: 12,
+  },
+  cardTap: {
+    width: '47%',
   },
   card: {
     backgroundColor: colors.bgElevated,
@@ -271,6 +301,59 @@ const styles = StyleSheet.create({
   clearBtnText: {
     color: colors.danger,
     fontWeight: '600',
+    fontSize: 14,
+  },
+  // Add sheet
+  sheetBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'flex-end',
+  },
+  sheet: {
+    backgroundColor: colors.bgElevated,
+    borderTopLeftRadius: 16,
+    borderTopRightRadius: 16,
+    padding: 20,
+    paddingBottom: 32,
+    gap: 10,
+    borderTopWidth: 1,
+    borderLeftWidth: 1,
+    borderRightWidth: 1,
+    borderColor: colors.border,
+  },
+  sheetTitle: {
+    fontSize: 16,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 8,
+    textAlign: 'center',
+  },
+  sheetBtn: {
+    backgroundColor: colors.accent,
+    paddingVertical: 14,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  sheetBtnSecondary: {
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  sheetBtnText: {
+    color: colors.accentText,
+    fontSize: 15,
+    fontWeight: '600',
+  },
+  sheetBtnTextSecondary: {
+    color: colors.text,
+  },
+  sheetCancel: {
+    paddingVertical: 10,
+    alignItems: 'center',
+    marginTop: 4,
+  },
+  sheetCancelText: {
+    color: colors.textMuted,
     fontSize: 14,
   },
 });

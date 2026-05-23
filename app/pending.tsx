@@ -7,10 +7,10 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
-import { colors } from '../../lib/theme';
-import { listPending } from '../../lib/receipts';
-import ReceiptCard from '../../components/ReceiptCard';
-import type { PendingReceipt } from '../../lib/receipts';
+import { colors } from '../lib/theme';
+import { listPending } from '../lib/receipts';
+import ReceiptCard from '../components/ReceiptCard';
+import type { PendingReceipt } from '../lib/receipts';
 
 export default function PendingScreen() {
   const router = useRouter();

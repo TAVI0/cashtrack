@@ -52,6 +52,7 @@ interface Migration {
 const MIGRATIONS: Migration[] = [
   { version: 1, up: migrateV1 },
   { version: 2, up: migrateV2 },
+  { version: 3, up: migrateV3 },
 ];
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
@@ -195,6 +196,23 @@ async function migrateV2(db: SQLiteDatabase): Promise<void> {
       `INSERT OR IGNORE INTO lookup_values (id, kind, value, label, is_default, sort_order)
        VALUES (?, ?, ?, ?, 1, ?)`,
       [`lv-${row.kind}-${row.value}`, row.kind, row.value, row.label, row.order],
+    );
+  }
+}
+
+/**
+ * Migration v3 — repair `receipts.category` values that were saved as the
+ * category ID (e.g. "cat-transporte") instead of the human-readable name.
+ * Walks the categories table and rewrites matching rows.
+ */
+async function migrateV3(db: SQLiteDatabase): Promise<void> {
+  const cats = await db.getAllAsync<{ id: string; name: string }>(
+    'SELECT id, name FROM categories',
+  );
+  for (const c of cats) {
+    await db.runAsync(
+      'UPDATE receipts SET category = ? WHERE category = ?',
+      [c.name, c.id],
     );
   }
 }

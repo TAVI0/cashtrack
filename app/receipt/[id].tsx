@@ -292,7 +292,7 @@ export default function ReceiptDetailScreen() {
           >
             <Picker.Item label="Sin categoría" value="" />
             {categories.map((cat) => (
-              <Picker.Item key={cat.id} label={cat.name} value={cat.id} />
+              <Picker.Item key={cat.id} label={cat.name} value={cat.name} />
             ))}
           </Picker>
         </View>

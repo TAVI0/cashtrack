@@ -300,7 +300,7 @@ export async function getDashboardStats(): Promise<DashboardStats> {
   // (resúmenes de tarjeta, débitos retrasados) y rompería la intuición de
   // "lo que cargué este mes".
   const monthRow = await db.getFirstAsync<{ monthTotal: number }>(
-    `SELECT COALESCE(SUM(amount), 0) as monthTotal
+    `SELECT COALESCE(SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN amount ELSE -amount END), 0) as monthTotal
      FROM receipts
      WHERE substr(created_at, 1, 7) = ?
        AND status != 'ignored'`,
@@ -328,7 +328,7 @@ export interface CategoryBreakdown {
 export async function getMonthCategoryBreakdown(): Promise<CategoryBreakdown[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<{ category: string | null; total: number; count: number }>(
-    `SELECT category, SUM(amount) as total, COUNT(*) as count
+    `SELECT category, SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN amount ELSE -amount END) as total, COUNT(*) as count
      FROM receipts
      WHERE substr(created_at, 1, 7) = ?
        AND status != 'ignored'
@@ -338,6 +338,276 @@ export async function getMonthCategoryBreakdown(): Promise<CategoryBreakdown[]> 
     [monthPrefix()],
   );
   return rows;
+}
+
+// ---------------------------------------------------------------------------
+// Duplicate detection
+// ---------------------------------------------------------------------------
+
+/**
+ * Looks for a recently-inserted receipt that appears to be a duplicate.
+ * Matches on: amount (±0.01), receipt_date (within 1 day), AND
+ * recipient_name OR issuer_name (same value, case-insensitive).
+ * Only considers receipts created in the last 30 days.
+ */
+export async function findRecentDuplicate(args: {
+  amount: number | null;
+  receipt_date: string | null;
+  recipient_name: string | null;
+  issuer_name: string | null;
+}): Promise<Receipt | null> {
+  if (args.amount === null && args.receipt_date === null) return null;
+
+  const db = await getDb();
+  const cutoff = new Date(Date.now() - 30 * 24 * 60 * 60 * 1000).toISOString();
+
+  const conditions: string[] = ['created_at >= ?'];
+  const params: unknown[] = [cutoff];
+
+  if (args.amount !== null) {
+    conditions.push('amount IS NOT NULL AND ABS(amount - ?) <= 0.01');
+    params.push(args.amount);
+  }
+
+  if (args.receipt_date !== null) {
+    // date within ±1 day: compare as text (ISO format sorts lexically)
+    const d = new Date(args.receipt_date);
+    const prev = new Date(d.getTime() - 86400000).toISOString().slice(0, 10);
+    const next = new Date(d.getTime() + 86400000).toISOString().slice(0, 10);
+    conditions.push('receipt_date IS NOT NULL AND receipt_date >= ? AND receipt_date <= ?');
+    params.push(prev, next);
+  }
+
+  const nameConditions: string[] = [];
+  if (args.recipient_name) {
+    nameConditions.push('LOWER(recipient_name) = LOWER(?)');
+    params.push(args.recipient_name);
+  }
+  if (args.issuer_name) {
+    nameConditions.push('LOWER(issuer_name) = LOWER(?)');
+    params.push(args.issuer_name);
+  }
+  if (nameConditions.length > 0) {
+    conditions.push(`(${nameConditions.join(' OR ')})`);
+  }
+
+  const where = conditions.join(' AND ');
+  const row = await db.getFirstAsync<Record<string, unknown>>(
+    `SELECT * FROM receipts WHERE ${where} ORDER BY created_at DESC LIMIT 1`,
+    params as import('expo-sqlite').SQLiteBindParams,
+  );
+  return row ? hydrateRow(row) : null;
+}
+
+// ---------------------------------------------------------------------------
+// Restore (reactivate) ignored receipt
+// ---------------------------------------------------------------------------
+
+/**
+ * Moves an ignored receipt back to "pending" and re-inserts a pending_reviews row.
+ */
+export async function restoreReceipt(id: string): Promise<void> {
+  const db = await getDb();
+  const now = new Date().toISOString();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(
+      `UPDATE receipts SET status = 'pending', needs_review = 1, updated_at = ? WHERE id = ?`,
+      [now, id],
+    );
+    // Remove any stale pending_reviews row first (defensive)
+    await db.runAsync(`DELETE FROM pending_reviews WHERE receipt_id = ?`, [id]);
+    await db.runAsync(
+      `INSERT INTO pending_reviews (id, receipt_id, reason, created_at, reminder_count)
+       VALUES (?, ?, 'reactivado', ?, 0)`,
+      [uuidv4(), id, now],
+    );
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Manual receipt creation
+// ---------------------------------------------------------------------------
+
+/**
+ * Creates a new receipt entered manually by the user (no AI extraction).
+ * Always confirmed + needs_review=0, no pending_reviews row.
+ */
+export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id: string }> {
+  const db = await getDb();
+  const id = uuidv4();
+  const now = new Date().toISOString();
+
+  const WHITELIST = new Set<string>([
+    'receipt_date', 'receipt_time', 'amount', 'currency', 'amount_usd', 'exchange_rate',
+    'issuer_name', 'issuer_cuit', 'issuer_type', 'issuer_platform',
+    'issuer_address', 'issuer_phone', 'issuer_email',
+    'recipient_name', 'recipient_cuit', 'recipient_alias',
+    'recipient_cbu', 'recipient_bank', 'recipient_account', 'recipient_type',
+    'receipt_number', 'reference_code', 'payment_method', 'payment_type', 'document_type',
+    'category', 'subcategory', 'tags', 'description',
+    'image_uri', 'image_hash', 'extra_data',
+  ]);
+
+  const safe = Object.fromEntries(
+    Object.entries(patch).filter(([k]) => WHITELIST.has(k)),
+  ) as Partial<Receipt>;
+
+  await db.runAsync(
+    `INSERT INTO receipts (
+      id, created_at, updated_at,
+      receipt_date, receipt_time,
+      amount, currency, amount_usd, exchange_rate,
+      issuer_name, issuer_cuit, issuer_type, issuer_platform,
+      issuer_address, issuer_phone, issuer_email,
+      recipient_name, recipient_cuit, recipient_alias,
+      recipient_cbu, recipient_bank, recipient_account, recipient_type,
+      receipt_number, reference_code,
+      payment_method, payment_type, document_type,
+      category, subcategory, tags, description,
+      status, ai_confidence, ai_raw_response, needs_review,
+      image_uri, image_hash, extra_data
+    ) VALUES (
+      ?, ?, ?,
+      ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?,
+      ?, ?, ?, ?,
+      ?, ?,
+      ?, ?, ?,
+      ?, ?, ?, ?,
+      'confirmed', NULL, NULL, 0,
+      ?, ?, ?
+    )`,
+    [
+      id, now, now,
+      safe.receipt_date ?? null, safe.receipt_time ?? null,
+      safe.amount ?? null, safe.currency ?? 'ARS', safe.amount_usd ?? null, safe.exchange_rate ?? null,
+      safe.issuer_name ?? null, safe.issuer_cuit ?? null, safe.issuer_type ?? null, safe.issuer_platform ?? null,
+      safe.issuer_address ?? null, safe.issuer_phone ?? null, safe.issuer_email ?? null,
+      safe.recipient_name ?? null, safe.recipient_cuit ?? null, safe.recipient_alias ?? null,
+      safe.recipient_cbu ?? null, safe.recipient_bank ?? null, safe.recipient_account ?? null, safe.recipient_type ?? null,
+      safe.receipt_number ?? null, safe.reference_code ?? null,
+      safe.payment_method ?? null, safe.payment_type ?? null, safe.document_type ?? null,
+      safe.category ?? null, safe.subcategory ?? null,
+      serializeTags(Array.isArray(safe.tags) ? safe.tags : []),
+      safe.description ?? null,
+      safe.image_uri ?? null, safe.image_hash ?? null,
+      serializeExtraData(safe.extra_data ?? {}),
+    ],
+  );
+
+  return { id };
+}
+
+// ---------------------------------------------------------------------------
+// Stats helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns last N calendar months as { month: 'YYYY-MM', total: number }.
+ * total = signed sum: ingresos/devoluciones positive, egresos/ajustes negative.
+ * Ignores 'ignored' receipts.
+ */
+export async function getMonthlyTotals(
+  months: number,
+): Promise<Array<{ month: string; total: number }>> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ month: string; total: number }>(
+    `SELECT
+       substr(created_at, 1, 7) as month,
+       SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN COALESCE(amount,0) ELSE -COALESCE(amount,0) END) as total
+     FROM receipts
+     WHERE status != 'ignored'
+     GROUP BY month
+     ORDER BY month DESC
+     LIMIT ?`,
+    [months],
+  );
+  return rows.reverse();
+}
+
+/**
+ * Returns category spend for the last N days (absolute sum, grouped by category).
+ * Ignores 'ignored' receipts.
+ */
+export async function getCategorySpend(
+  daysBack: number,
+): Promise<Array<{ category: string | null; total: number; count: number }>> {
+  const db = await getDb();
+  const since = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000)
+    .toISOString()
+    .slice(0, 10);
+  const rows = await db.getAllAsync<{ category: string | null; total: number; count: number }>(
+    `SELECT
+       category,
+       SUM(ABS(COALESCE(amount, 0))) as total,
+       COUNT(*) as count
+     FROM receipts
+     WHERE status != 'ignored'
+       AND date(created_at) >= ?
+     GROUP BY category
+     ORDER BY total DESC
+     LIMIT 5`,
+    [since],
+  );
+  return rows;
+}
+
+/**
+ * Returns the single biggest egreso/ajuste receipt in a given month (YYYY-MM).
+ */
+export async function getBiggestEgreso(monthPrefix: string): Promise<Receipt | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<Record<string, unknown>>(
+    `SELECT * FROM receipts
+     WHERE payment_type IN ('egreso','ajuste')
+       AND substr(created_at, 1, 7) = ?
+       AND status != 'ignored'
+     ORDER BY amount DESC
+     LIMIT 1`,
+    [monthPrefix],
+  );
+  if (!row) return null;
+  return hydrateRow(row);
+}
+
+// ---------------------------------------------------------------------------
+// Export helpers
+// ---------------------------------------------------------------------------
+
+/**
+ * Returns receipts filtered by optional date range and status.
+ */
+export async function listReceiptsForExport(opts: {
+  from?: string;
+  to?: string;
+  status?: Status;
+}): Promise<Receipt[]> {
+  const db = await getDb();
+  const conditions: string[] = [];
+  const params: unknown[] = [];
+
+  if (opts.from) {
+    conditions.push("date(created_at) >= ?");
+    params.push(opts.from);
+  }
+  if (opts.to) {
+    conditions.push("date(created_at) <= ?");
+    params.push(opts.to);
+  }
+  if (opts.status) {
+    conditions.push("status = ?");
+    params.push(opts.status);
+  }
+
+  const where = conditions.length > 0 ? `WHERE ${conditions.join(' AND ')}` : '';
+  const rows = await db.getAllAsync<Record<string, unknown>>(
+    `SELECT * FROM receipts ${where} ORDER BY created_at DESC`,
+    params as import('expo-sqlite').SQLiteBindParams,
+  );
+  return rows.map(hydrateRow);
 }
 
 // ---------------------------------------------------------------------------

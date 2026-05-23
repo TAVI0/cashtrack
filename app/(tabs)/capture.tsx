@@ -14,11 +14,22 @@ import {
 } from 'react-native';
 import * as ImagePicker from 'expo-image-picker';
 import * as ImageManipulator from 'expo-image-manipulator';
+import * as FileSystem from 'expo-file-system/legacy';
+import 'react-native-get-random-values';
+import { v4 as uuidv4 } from 'uuid';
 import { extractReceipt } from '../../lib/extractReceipt';
-import { insertReceipt } from '../../lib/receipts';
+import { insertReceipt, findRecentDuplicate } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 
 type LastResult = { status: string; needsReview: 0 | 1 } | null;
+
+async function persistImage(pickerUri: string, id: string): Promise<string> {
+  const dir = `${FileSystem.documentDirectory}receipts/`;
+  await FileSystem.makeDirectoryAsync(dir, { intermediates: true });
+  const dest = `${dir}${id}.jpg`;
+  await FileSystem.copyAsync({ from: pickerUri, to: dest });
+  return dest;
+}
 
 export default function CaptureScreen() {
   const [loading, setLoading] = useState(false);
@@ -62,8 +73,6 @@ export default function CaptureScreen() {
 
     const manipulated = await ImageManipulator.manipulateAsync(
       pickedUri,
-      // 1024px alcanza para OCR de comprobantes y baja a la mitad el costo
-      // de tokens de imagen vs 1568px.
       [{ resize: { width: 1024 } }],
       {
         compress: 0.7,
@@ -77,8 +86,35 @@ export default function CaptureScreen() {
     setLoading(true);
     try {
       const extracted = await extractReceipt({ imageBase64, mediaType: 'image/jpeg' });
+
+      // --- Feature 4: duplicate detection ---
+      const duplicate = await findRecentDuplicate({
+        amount: extracted.amount,
+        receipt_date: extracted.receipt_date,
+        recipient_name: extracted.recipient_name,
+        issuer_name: extracted.issuer_name,
+      });
+
+      if (duplicate) {
+        const dupDate = duplicate.created_at.slice(0, 10).split('-').reverse().join('/');
+        await new Promise<void>((resolve, reject) => {
+          Alert.alert(
+            'Posible duplicado',
+            `Este comprobante parece igual a uno cargado el ${dupDate}. ¿Cargar igual?`,
+            [
+              { text: 'Cancelar', style: 'cancel', onPress: () => reject(new Error('cancelled')) },
+              { text: 'Cargar igual', onPress: () => resolve() },
+            ],
+          );
+        });
+      }
+
+      // --- Feature 1: persist image before inserting ---
+      const fileId = uuidv4();
+      const persistedUri = await persistImage(pickedUri, fileId);
+
       const { status, needsReview } = await insertReceipt(extracted, {
-        imageUri: pickedUri,
+        imageUri: persistedUri,
         description: note.trim() || undefined,
       });
       schedulePendingReminderIfNeeded().catch(() => null);
@@ -93,7 +129,9 @@ export default function CaptureScreen() {
       setPickedUri(null);
       setNote('');
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      if ((err as Error).message !== 'cancelled') {
+        Alert.alert('Error', (err as Error).message);
+      }
     } finally {
       setLoading(false);
     }

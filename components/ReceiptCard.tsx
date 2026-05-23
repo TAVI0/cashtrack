@@ -1,6 +1,8 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import type { Receipt, Status } from '../lib/types';
 import { colors } from '../lib/theme';
+import { formatSignedAmount } from '../lib/format';
+import { useHideAmounts } from '../lib/hideAmounts';
 
 interface Props {
   receipt: Receipt;
@@ -21,15 +23,24 @@ const STATUS_COLOR: Record<Status, { bg: string; text: string }> = {
 };
 
 export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
+  const { hidden } = useHideAmounts();
+
   // El usuario siempre es el pagador → mostramos al destinatario como titular
   // del comprobante. Si no hay destinatario (raro), caemos al emisor.
   const name =
     receipt.recipient_name ?? receipt.issuer_name ?? 'Sin destinatario';
   const dateStr = receipt.receipt_date ?? receipt.created_at.slice(0, 10);
-  const amountStr =
-    receipt.amount !== null
-      ? `${receipt.amount.toFixed(2)} ${receipt.currency ?? 'ARS'}`
-      : '—';
+  const { text: amountText, color: amountColor } = formatSignedAmount(receipt);
+
+  // Subtitle: prefer passed subtitle, fallback to description (truncated)
+  const displaySubtitle =
+    subtitle ??
+    (receipt.description
+      ? receipt.description.length > 80
+        ? receipt.description.slice(0, 80) + '…'
+        : receipt.description
+      : undefined);
+
   const statusColors = STATUS_COLOR[receipt.status];
 
   return (
@@ -55,9 +66,15 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
         {name}
       </Text>
 
-      <Text style={styles.amount}>{amountStr}</Text>
+      <Text style={[styles.amount, { color: amountColor }]}>
+        {hidden ? '••••••' : amountText}
+      </Text>
 
-      {subtitle ? <Text style={styles.subtitle}>{subtitle}</Text> : null}
+      {displaySubtitle ? (
+        <Text style={styles.subtitle} numberOfLines={2}>
+          {displaySubtitle}
+        </Text>
+      ) : null}
     </TouchableOpacity>
   );
 }
@@ -108,7 +125,6 @@ const styles = StyleSheet.create({
   amount: {
     fontSize: 15,
     fontWeight: '700',
-    color: colors.accent,
   },
   category: {
     fontSize: 12,
@@ -116,7 +132,7 @@ const styles = StyleSheet.create({
   },
   subtitle: {
     fontSize: 12,
-    color: colors.statusPendingText,
+    color: colors.textMuted,
     marginTop: 2,
   },
 });

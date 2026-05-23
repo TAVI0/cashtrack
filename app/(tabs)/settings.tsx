@@ -9,9 +9,11 @@ import {
   Modal,
   StyleSheet,
   Platform,
+  Switch,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { colors } from '../../lib/theme';
+import { useHideAmounts } from '../../lib/hideAmounts';
 import { Ionicons } from '@expo/vector-icons';
 import {
   listCategories,
@@ -241,10 +243,29 @@ function LookupSection({ kind, title }: LookupSectionProps) {
 // Screen
 // ---------------------------------------------------------------------------
 
+function PrivacySection() {
+  const { hidden, toggle } = useHideAmounts();
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>Privacidad</Text>
+      <View style={[styles.row, { borderBottomWidth: 0 }]}>
+        <Text style={[styles.rowText, { flex: 1 }]}>Ocultar montos</Text>
+        <Switch
+          value={hidden}
+          onValueChange={toggle}
+          trackColor={{ false: colors.border, true: colors.accent }}
+          thumbColor={colors.accentText}
+        />
+      </View>
+    </View>
+  );
+}
+
 export default function SettingsScreen() {
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <Text style={styles.title}>Ajustes</Text>
+      <PrivacySection />
       <CategorySection />
       <LookupSection kind="payment_method" title="Métodos de pago" />
       <LookupSection kind="payment_type" title="Tipos de operación" />

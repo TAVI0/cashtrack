@@ -10,7 +10,8 @@ import {
 } from 'react-native';
 import { colors } from '../../lib/theme';
 import { useState, useCallback } from 'react';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { useHideAmounts } from '../../lib/hideAmounts';
 import {
   getDashboardStats,
   getMonthCategoryBreakdown,
@@ -20,8 +21,10 @@ import {
 } from '../../lib/receipts';
 
 export default function DashboardScreen() {
+  const router = useRouter();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [categories, setCategories] = useState<CategoryBreakdown[]>([]);
+  const { hidden } = useHideAmounts();
   const [refreshing, setRefreshing] = useState(false);
 
   const loadData = useCallback(async () => {
@@ -71,6 +74,23 @@ export default function DashboardScreen() {
     >
       <Text style={styles.title}>Comprobantes</Text>
 
+      <View style={styles.actionRow}>
+        <TouchableOpacity
+          style={styles.actionBtn}
+          onPress={() => router.push('/receipt/new')}
+          activeOpacity={0.75}
+        >
+          <Text style={styles.actionBtnText}>＋  Cargar manual</Text>
+        </TouchableOpacity>
+        <TouchableOpacity
+          style={[styles.actionBtn, styles.actionBtnSecondary]}
+          onPress={() => router.push('/export')}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.actionBtnText, styles.actionBtnTextSecondary]}>⤓  Exportar CSV</Text>
+        </TouchableOpacity>
+      </View>
+
       {stats === null ? (
         <ActivityIndicator size="large" color={colors.accent} />
       ) : (
@@ -80,9 +100,9 @@ export default function DashboardScreen() {
             <StatCard label="Confirmados" value={String(stats.confirmed)} color={colors.statusConfirmedText} />
             <StatCard label="Pendientes" value={String(stats.pending)} color={colors.statusPendingText} />
             <StatCard
-              label="Cargado este mes"
-              value={`$${stats.monthTotal.toFixed(2)}`}
-              color={colors.accent}
+              label="Balance del mes"
+              value={hidden ? '••••••' : (stats.monthTotal >= 0 ? `+$${stats.monthTotal.toFixed(2)}` : `-$${Math.abs(stats.monthTotal).toFixed(2)}`)}
+              color={stats.monthTotal >= 0 ? colors.success : colors.danger}
               wide
             />
           </View>
@@ -97,7 +117,7 @@ export default function DashboardScreen() {
                     <Text style={styles.categoryCount}>
                       {item.count} {item.count === 1 ? 'comp.' : 'comps.'}
                     </Text>
-                    <Text style={styles.categoryAmount}>${item.total.toFixed(2)}</Text>
+                    <Text style={styles.categoryAmount}>{hidden ? '••••••' : `$${item.total.toFixed(2)}`}</Text>
                   </View>
                 </View>
               ))}
@@ -147,7 +167,32 @@ const styles = StyleSheet.create({
   title: {
     fontSize: 24,
     fontWeight: 'bold',
+    marginBottom: 16,
+    color: colors.text,
+  },
+  actionRow: {
+    flexDirection: 'row',
+    gap: 10,
     marginBottom: 20,
+  },
+  actionBtn: {
+    flex: 1,
+    backgroundColor: colors.accent,
+    paddingVertical: 12,
+    borderRadius: 10,
+    alignItems: 'center',
+  },
+  actionBtnSecondary: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  actionBtnText: {
+    color: colors.accentText,
+    fontSize: 14,
+    fontWeight: '600',
+  },
+  actionBtnTextSecondary: {
     color: colors.text,
   },
   grid: {

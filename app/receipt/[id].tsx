@@ -14,16 +14,19 @@ import {
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
-import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt } from '../../lib/receipts';
+import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
-import { listCategories, type Category } from '../../lib/categoriesRepo';
+import { listCategories, createCategory, type Category } from '../../lib/categoriesRepo';
 import { listLookups, type LookupValue } from '../../lib/lookups';
 import type { Receipt } from '../../lib/types';
 import { colors } from '../../lib/theme';
+import { formatSignedAmount } from '../../lib/format';
+import { useHideAmounts } from '../../lib/hideAmounts';
 
 export default function ReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const { hidden } = useHideAmounts();
 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [loading, setLoading] = useState(true);
@@ -35,6 +38,9 @@ export default function ReceiptDetailScreen() {
   const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
   const [paymentTypes, setPaymentTypes] = useState<LookupValue[]>([]);
   const [documentTypes, setDocumentTypes] = useState<LookupValue[]>([]);
+
+  // Category suggestion chip state
+  const [categorySuggestion, setCategorySuggestion] = useState<string | null>(null);
 
   // Editable fields
   const [receiptDate, setReceiptDate] = useState('');
@@ -76,9 +82,40 @@ export default function ReceiptDetailScreen() {
         setPaymentType(r.payment_type ?? '');
         setDocumentType(r.document_type ?? '');
         setDescription(r.description ?? '');
+
+        // Feature 5: extract category_suggestion from ai_raw_response
+        if (!r.category && r.ai_raw_response) {
+          try {
+            const parsed = JSON.parse(r.ai_raw_response) as { category_suggestion?: string | null };
+            const suggestion = parsed.category_suggestion?.trim() ?? null;
+            if (suggestion) {
+              const exists = cats.some(
+                (c) => c.name.toLowerCase() === suggestion.toLowerCase(),
+              );
+              if (!exists) {
+                setCategorySuggestion(suggestion);
+              }
+            }
+          } catch {
+            // ignore malformed JSON
+          }
+        }
       })
       .finally(() => setLoading(false));
   }, [id]);
+
+  async function handleAddSuggestedCategory() {
+    if (!categorySuggestion) return;
+    try {
+      await createCategory({ name: categorySuggestion });
+      const updated = await listCategories();
+      setCategories(updated);
+      setCategory(categorySuggestion);
+      setCategorySuggestion(null);
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
 
   async function handleSave() {
     if (!id) return;
@@ -159,6 +196,20 @@ export default function ReceiptDetailScreen() {
     );
   }
 
+  async function handleRestore() {
+    if (!id) return;
+    setSaving(true);
+    try {
+      await restoreReceipt(id);
+      schedulePendingReminderIfNeeded().catch(() => null);
+      router.back();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    } finally {
+      setSaving(false);
+    }
+  }
+
   if (loading) {
     return (
       <View style={styles.center}>
@@ -179,6 +230,14 @@ export default function ReceiptDetailScreen() {
   }
 
   const isPending = receipt.status === 'pending';
+  const isIgnored = receipt.status === 'ignored';
+
+  // Signed amount for header display
+  const { text: signedAmountText, color: signedAmountColor } = formatSignedAmount({
+    amount: receipt.amount,
+    payment_type: receipt.payment_type as import('../../lib/types').PaymentType | null,
+    currency: receipt.currency,
+  });
 
   return (
     <>
@@ -223,6 +282,11 @@ export default function ReceiptDetailScreen() {
             </Text>
           )}
         </View>
+
+        {/* Signed amount display */}
+        <Text style={[styles.headerAmount, { color: signedAmountColor }]}>
+          {hidden ? '••••••' : signedAmountText}
+        </Text>
 
         {/* Image thumbnail — tappable */}
         {receipt.image_uri ? (
@@ -284,6 +348,20 @@ export default function ReceiptDetailScreen() {
         />
 
         <Text style={styles.label}>Categoría</Text>
+
+        {/* Feature 5: category suggestion chip */}
+        {categorySuggestion && (
+          <TouchableOpacity
+            style={styles.suggestionChip}
+            onPress={handleAddSuggestedCategory}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.suggestionChipText}>
+              Claude sugirió: <Text style={styles.suggestionChipBold}>{categorySuggestion}</Text> — agregar como nueva categoría
+            </Text>
+          </TouchableOpacity>
+        )}
+
         <View style={styles.pickerWrapper}>
           <Picker
             selectedValue={category}
@@ -392,6 +470,18 @@ export default function ReceiptDetailScreen() {
             </>
           )}
 
+          {/* Feature 8: reactivate ignored receipt */}
+          {isIgnored && (
+            <TouchableOpacity
+              style={[styles.btn, styles.btnRestore, saving && styles.btnDisabled]}
+              onPress={handleRestore}
+              disabled={saving}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.btnPrimaryText}>Reactivar</Text>
+            </TouchableOpacity>
+          )}
+
           <TouchableOpacity
             style={[styles.btn, styles.btnBack]}
             onPress={() => router.back()}
@@ -433,7 +523,7 @@ const styles = StyleSheet.create({
   header: {
     flexDirection: 'row',
     justifyContent: 'space-between',
-    marginBottom: 16,
+    marginBottom: 8,
   },
   headerDate: {
     fontSize: 12,
@@ -442,6 +532,11 @@ const styles = StyleSheet.create({
   headerConf: {
     fontSize: 12,
     color: colors.textMuted,
+  },
+  headerAmount: {
+    fontSize: 28,
+    fontWeight: '700',
+    marginBottom: 16,
   },
   image: {
     width: '100%',
@@ -486,6 +581,22 @@ const styles = StyleSheet.create({
     height: Platform.OS === 'android' ? 52 : undefined,
     color: colors.text,
   },
+  suggestionChip: {
+    backgroundColor: colors.statusPendingBg,
+    borderWidth: 1,
+    borderColor: colors.statusPendingText,
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    marginBottom: 8,
+  },
+  suggestionChipText: {
+    fontSize: 13,
+    color: colors.statusPendingText,
+  },
+  suggestionChipBold: {
+    fontWeight: '700',
+  },
   actions: {
     gap: 12,
     marginTop: 28,
@@ -515,6 +626,11 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     fontWeight: '600',
     fontSize: 16,
+  },
+  btnRestore: {
+    backgroundColor: colors.statusPendingBg,
+    borderWidth: 1,
+    borderColor: colors.statusPendingText,
   },
   btnBack: {
     backgroundColor: colors.bgElevated,

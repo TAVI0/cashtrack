@@ -52,8 +52,29 @@ export async function insertReceipt(
   const db = await getDb();
   const id = uuidv4();
   const now = new Date().toISOString();
-  const { status, needsReview } = decideStatus(extracted);
   const aiRaw = JSON.stringify(extracted);
+
+  // Validamos la categoría sugerida contra las categorías existentes.
+  // Si Claude sugiere una categoría que no existe en la app, guardamos null
+  // (el detalle la mostrará como "Sin categoría" y el usuario la asigna).
+  // El match es case-insensitive y tolera espacios al principio/final.
+  const suggested = extracted.category_suggestion?.trim().toLowerCase() ?? null;
+  let matchedCategory: string | null = null;
+  if (suggested) {
+    const row = await db.getFirstAsync<{ name: string }>(
+      'SELECT name FROM categories WHERE LOWER(name) = ? LIMIT 1',
+      [suggested],
+    );
+    matchedCategory = row?.name ?? null;
+  }
+
+  // decideStatus debe ver la categoría EFECTIVA (la matcheada), no la cruda
+  // que sugirió Claude — si no matchea, el comprobante debe entrar a revisión.
+  const { status, needsReview } = decideStatus({
+    confidence: extracted.confidence,
+    needs_review: extracted.needs_review,
+    category_suggestion: matchedCategory,
+  });
 
   await db.withTransactionAsync(async () => {
     await db.runAsync(
@@ -94,7 +115,7 @@ export async function insertReceipt(
         extracted.recipient_cbu, extracted.recipient_bank, extracted.recipient_account, extracted.recipient_type,
         extracted.receipt_number, extracted.reference_code,
         extracted.payment_method, extracted.payment_type, extracted.document_type,
-        extracted.category_suggestion, null, serializeTags(extracted.tags_suggestion ?? []), opts.description ?? null,
+        matchedCategory, null, serializeTags(extracted.tags_suggestion ?? []), opts.description ?? null,
         status, extracted.confidence, aiRaw, needsReview,
         opts.imageUri ?? null, opts.imageHash ?? null,
         serializeExtraData(extracted.extra_data ?? {}),

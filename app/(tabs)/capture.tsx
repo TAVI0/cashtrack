@@ -62,9 +62,11 @@ export default function CaptureScreen() {
 
     const manipulated = await ImageManipulator.manipulateAsync(
       pickedUri,
-      [{ resize: { width: 1568 } }],
+      // 1024px alcanza para OCR de comprobantes y baja a la mitad el costo
+      // de tokens de imagen vs 1568px.
+      [{ resize: { width: 1024 } }],
       {
-        compress: 0.85,
+        compress: 0.7,
         format: ImageManipulator.SaveFormat.JPEG,
         base64: true,
       },
@@ -104,7 +106,11 @@ export default function CaptureScreen() {
   }
 
   return (
-    <ScrollView contentContainerStyle={styles.container} keyboardShouldPersistTaps="handled">
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={styles.container}
+      keyboardShouldPersistTaps="handled"
+    >
       <Text style={styles.title}>Capturar comprobante</Text>
       <Text style={styles.subtitle}>Tomá una foto o elegí una imagen de tu galería.</Text>
 
@@ -181,9 +187,14 @@ export default function CaptureScreen() {
 }
 
 const styles = StyleSheet.create({
+  scroll: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
   container: {
+    flexGrow: 1,
     alignItems: 'center',
-    justifyContent: 'center',
+    justifyContent: 'flex-start',
     padding: 24,
     paddingTop: Platform.OS === 'ios' ? 60 : 40,
     paddingBottom: 40,

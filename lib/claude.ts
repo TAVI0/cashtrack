@@ -4,8 +4,13 @@
  * API key is read from process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY.
  */
 
-/** Target model alias. Fallback: 'claude-sonnet-4-20250514' if the API rejects this. */
-export const CLAUDE_MODEL = 'claude-sonnet-4-5';
+/**
+ * Target model alias. Haiku 4.5 cuesta ~1/3 de Sonnet y rinde muy bien
+ * para extracción estructurada de comprobantes con texto claro.
+ * Si necesitás más precisión en facturas complejas, cambiá a
+ * 'claude-sonnet-4-5'.
+ */
+export const CLAUDE_MODEL = 'claude-haiku-4-5';
 
 export const CLAUDE_API_URL = 'https://api.anthropic.com/v1/messages';
 
@@ -30,7 +35,7 @@ export async function callClaudeVision(args: ClaudeVisionArgs): Promise<string> 
 
   const body = {
     model: CLAUDE_MODEL,
-    max_tokens: 2000,
+    max_tokens: 1200,
     messages: [
       {
         role: 'user',

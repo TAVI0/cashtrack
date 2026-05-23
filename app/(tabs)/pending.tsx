@@ -7,6 +7,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { colors } from '../../lib/theme';
 import { listPending } from '../../lib/receipts';
 import ReceiptCard from '../../components/ReceiptCard';
 import type { PendingReceipt } from '../../lib/receipts';
@@ -40,7 +41,7 @@ export default function PendingScreen() {
       <Text style={styles.title}>Pendientes</Text>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#2563eb" style={styles.spinner} />
+        <ActivityIndicator size="large" color={colors.accent} style={styles.spinner} />
       ) : (
         <FlatList
           data={items}
@@ -69,7 +70,7 @@ export default function PendingScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.bg,
     paddingTop: 56,
   },
   title: {
@@ -77,6 +78,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 12,
     paddingHorizontal: 16,
+    color: colors.text,
   },
   list: {
     paddingHorizontal: 16,
@@ -87,7 +89,7 @@ const styles = StyleSheet.create({
   },
   empty: {
     textAlign: 'center',
-    color: '#6b7280',
+    color: colors.textMuted,
     marginTop: 40,
     paddingHorizontal: 24,
     fontSize: 15,

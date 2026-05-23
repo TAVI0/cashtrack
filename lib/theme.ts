@@ -1,0 +1,18 @@
+export const colors = {
+  bg: '#0b0f17',
+  bgElevated: '#141a24',
+  bgInput: '#1a212e',
+  border: '#222a38',
+  text: '#e6e8eb',
+  textMuted: '#8b94a3',
+  accent: '#3b82f6',
+  accentText: '#ffffff',
+  statusConfirmedBg: '#0f2e1a',
+  statusConfirmedText: '#34d399',
+  statusPendingBg: '#2e2412',
+  statusPendingText: '#fbbf24',
+  statusIgnoredBg: '#1f2430',
+  statusIgnoredText: '#9ca3af',
+  danger: '#ef4444',
+  success: '#22c55e',
+} as const;

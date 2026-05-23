@@ -11,6 +11,7 @@ import {
   Platform,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { colors } from '../../lib/theme';
 import { Ionicons } from '@expo/vector-icons';
 import {
   listCategories,
@@ -61,7 +62,7 @@ function EditModal({ visible, title, initialValue, onSave, onCancel }: EditModal
             onChangeText={setValue}
             autoFocus
             placeholder="Nombre…"
-            placeholderTextColor="#9ca3af"
+            placeholderTextColor={colors.textMuted}
           />
           <View style={styles.modalActions}>
             <TouchableOpacity style={styles.modalBtnCancel} onPress={onCancel}>
@@ -255,7 +256,7 @@ export default function SettingsScreen() {
 const styles = StyleSheet.create({
   scroll: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.bg,
   },
   container: {
     paddingTop: Platform.OS === 'ios' ? 60 : 40,
@@ -266,22 +267,20 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     marginBottom: 24,
+    color: colors.text,
   },
   section: {
     marginBottom: 28,
-    backgroundColor: '#fff',
+    backgroundColor: colors.bgElevated,
     borderRadius: 12,
     padding: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#374151',
+    color: colors.text,
     marginBottom: 12,
   },
   row: {
@@ -289,18 +288,18 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     paddingVertical: 10,
     borderBottomWidth: 1,
-    borderBottomColor: '#f3f4f6',
+    borderBottomColor: colors.border,
   },
   rowLabel: {
     flex: 1,
   },
   rowText: {
     fontSize: 15,
-    color: '#111',
+    color: colors.text,
   },
   rowSubtext: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: colors.textMuted,
     marginTop: 2,
   },
   trashBtn: {
@@ -316,41 +315,39 @@ const styles = StyleSheet.create({
   },
   addBtnText: {
     fontSize: 14,
-    color: '#2563eb',
+    color: colors.accent,
     fontWeight: '600',
   },
   // Modal
   modalBackdrop: {
     flex: 1,
-    backgroundColor: 'rgba(0,0,0,0.45)',
+    backgroundColor: 'rgba(0,0,0,0.7)',
     alignItems: 'center',
     justifyContent: 'center',
   },
   modalBox: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.bgElevated,
     borderRadius: 14,
     padding: 24,
     width: '84%',
     gap: 16,
-    shadowColor: '#000',
-    shadowOpacity: 0.2,
-    shadowRadius: 12,
-    elevation: 8,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   modalTitle: {
     fontSize: 17,
     fontWeight: '700',
-    color: '#111',
+    color: colors.text,
   },
   modalInput: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#111',
-    backgroundColor: '#f9fafb',
+    color: colors.text,
+    backgroundColor: colors.bgInput,
   },
   modalActions: {
     flexDirection: 'row',
@@ -361,20 +358,22 @@ const styles = StyleSheet.create({
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: colors.bg,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   modalBtnCancelText: {
-    color: '#374151',
+    color: colors.textMuted,
     fontWeight: '600',
   },
   modalBtnSave: {
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.accent,
   },
   modalBtnSaveText: {
-    color: '#fff',
+    color: colors.accentText,
     fontWeight: '600',
   },
   btnDisabled: {

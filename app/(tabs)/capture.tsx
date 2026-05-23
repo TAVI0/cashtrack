@@ -1,4 +1,5 @@
 import { useState } from 'react';
+import { colors } from '../../lib/theme';
 import {
   View,
   Text,
@@ -163,7 +164,7 @@ export default function CaptureScreen() {
 
       {loading && (
         <View style={styles.loadingRow}>
-          <ActivityIndicator size="large" color="#2563eb" />
+          <ActivityIndicator size="large" color={colors.accent} />
           <Text style={styles.loadingText}>Analizando comprobante…</Text>
         </View>
       )}
@@ -187,16 +188,18 @@ const styles = StyleSheet.create({
     paddingTop: Platform.OS === 'ios' ? 60 : 40,
     paddingBottom: 40,
     gap: 16,
+    backgroundColor: colors.bg,
   },
   title: {
     fontSize: 22,
     fontWeight: 'bold',
     marginBottom: 4,
     textAlign: 'center',
+    color: colors.text,
   },
   subtitle: {
     fontSize: 15,
-    color: '#555',
+    color: colors.textMuted,
     textAlign: 'center',
     marginBottom: 12,
   },
@@ -204,21 +207,21 @@ const styles = StyleSheet.create({
     width: '100%',
     paddingVertical: 18,
     borderRadius: 12,
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.accent,
     alignItems: 'center',
   },
   buttonSecondary: {
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
     borderWidth: 2,
-    borderColor: '#2563eb',
+    borderColor: colors.accent,
   },
   buttonProcess: {
-    backgroundColor: '#16a34a',
+    backgroundColor: colors.success,
   },
   buttonDiscard: {
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
     borderWidth: 2,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
   },
   buttonDisabled: {
     opacity: 0.5,
@@ -226,37 +229,39 @@ const styles = StyleSheet.create({
   buttonText: {
     fontSize: 17,
     fontWeight: '600',
-    color: '#fff',
+    color: colors.accentText,
   },
   buttonTextSecondary: {
-    color: '#2563eb',
+    color: colors.accent,
   },
   buttonTextDiscard: {
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   preview: {
     width: 200,
     height: 200,
     borderRadius: 8,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   noteLabel: {
     alignSelf: 'flex-start',
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
+    color: colors.textMuted,
     marginBottom: 4,
   },
   noteInput: {
     width: '100%',
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#111',
-    backgroundColor: '#f9fafb',
+    color: colors.text,
+    backgroundColor: colors.bgInput,
     minHeight: 80,
   },
   loadingRow: {
@@ -266,19 +271,19 @@ const styles = StyleSheet.create({
   },
   loadingText: {
     fontSize: 14,
-    color: '#555',
+    color: colors.textMuted,
   },
   resultBadge: {
     marginTop: 8,
     paddingHorizontal: 16,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#f0fdf4',
+    backgroundColor: colors.statusConfirmedBg,
     borderWidth: 1,
-    borderColor: '#bbf7d0',
+    borderColor: colors.statusConfirmedText,
   },
   resultText: {
     fontSize: 15,
-    color: '#166534',
+    color: colors.statusConfirmedText,
   },
 });

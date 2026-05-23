@@ -19,6 +19,7 @@ import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listCategories, type Category } from '../../lib/categoriesRepo';
 import { listLookups, type LookupValue } from '../../lib/lookups';
 import type { Receipt } from '../../lib/types';
+import { colors } from '../../lib/theme';
 
 export default function ReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -161,7 +162,7 @@ export default function ReceiptDetailScreen() {
   if (loading) {
     return (
       <View style={styles.center}>
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={colors.accent} />
       </View>
     );
   }
@@ -241,7 +242,7 @@ export default function ReceiptDetailScreen() {
           value={receiptDate}
           onChangeText={setReceiptDate}
           placeholder="YYYY-MM-DD"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
         />
 
         <Text style={styles.label}>Monto</Text>
@@ -250,7 +251,7 @@ export default function ReceiptDetailScreen() {
           value={amount}
           onChangeText={setAmount}
           placeholder="0.00"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
           keyboardType="decimal-pad"
         />
 
@@ -260,7 +261,7 @@ export default function ReceiptDetailScreen() {
           value={currency}
           onChangeText={setCurrency}
           placeholder="ARS"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
           autoCapitalize="characters"
         />
 
@@ -270,7 +271,7 @@ export default function ReceiptDetailScreen() {
           value={issuerName}
           onChangeText={setIssuerName}
           placeholder="Nombre del emisor"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
         />
 
         <Text style={styles.label}>Destinatario</Text>
@@ -279,7 +280,7 @@ export default function ReceiptDetailScreen() {
           value={recipientName}
           onChangeText={setRecipientName}
           placeholder="Nombre del destinatario"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
         />
 
         <Text style={styles.label}>Categoría</Text>
@@ -289,6 +290,7 @@ export default function ReceiptDetailScreen() {
             onValueChange={(v) => setCategory(v)}
             style={styles.picker}
             mode="dropdown"
+            dropdownIconColor={colors.text}
           >
             <Picker.Item label="Sin categoría" value="" />
             {categories.map((cat) => (
@@ -304,6 +306,7 @@ export default function ReceiptDetailScreen() {
             onValueChange={(v) => setPaymentMethod(v)}
             style={styles.picker}
             mode="dropdown"
+            dropdownIconColor={colors.text}
           >
             <Picker.Item label="Sin especificar" value="" />
             {paymentMethods.map((m) => (
@@ -319,6 +322,7 @@ export default function ReceiptDetailScreen() {
             onValueChange={(v) => setPaymentType(v)}
             style={styles.picker}
             mode="dropdown"
+            dropdownIconColor={colors.text}
           >
             <Picker.Item label="Sin especificar" value="" />
             {paymentTypes.map((t) => (
@@ -334,6 +338,7 @@ export default function ReceiptDetailScreen() {
             onValueChange={(v) => setDocumentType(v)}
             style={styles.picker}
             mode="dropdown"
+            dropdownIconColor={colors.text}
           >
             <Picker.Item label="Sin especificar" value="" />
             {documentTypes.map((d) => (
@@ -348,7 +353,7 @@ export default function ReceiptDetailScreen() {
           value={description}
           onChangeText={setDescription}
           placeholder="Descripción opcional"
-          placeholderTextColor="#9ca3af"
+          placeholderTextColor={colors.textMuted}
           multiline
           numberOfLines={3}
           textAlignVertical="top"
@@ -397,7 +402,7 @@ export default function ReceiptDetailScreen() {
         </View>
 
         {saving && (
-          <ActivityIndicator size="small" color="#2563eb" style={{ marginTop: 8 }} />
+          <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 8 }} />
         )}
       </ScrollView>
     </>
@@ -407,7 +412,7 @@ export default function ReceiptDetailScreen() {
 const styles = StyleSheet.create({
   scroll: {
     flex: 1,
-    backgroundColor: '#fff',
+    backgroundColor: colors.bg,
   },
   content: {
     padding: 20,
@@ -419,10 +424,11 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
     gap: 16,
+    backgroundColor: colors.bg,
   },
   errorText: {
     fontSize: 15,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   header: {
     flexDirection: 'row',
@@ -431,35 +437,37 @@ const styles = StyleSheet.create({
   },
   headerDate: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   headerConf: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   image: {
     width: '100%',
     height: 200,
     borderRadius: 8,
     marginBottom: 16,
-    backgroundColor: '#f3f4f6',
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   label: {
     fontSize: 13,
     fontWeight: '600',
-    color: '#374151',
+    color: colors.textMuted,
     marginBottom: 4,
     marginTop: 12,
   },
   input: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
     borderRadius: 8,
     paddingHorizontal: 12,
     paddingVertical: 10,
     fontSize: 15,
-    color: '#111',
-    backgroundColor: '#f9fafb',
+    color: colors.text,
+    backgroundColor: colors.bgInput,
   },
   inputMultiline: {
     height: 80,
@@ -467,15 +475,16 @@ const styles = StyleSheet.create({
   },
   pickerWrapper: {
     borderWidth: 1,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
     borderRadius: 8,
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.bgInput,
     overflow: 'hidden',
     width: '100%',
   },
   picker: {
     width: '100%',
     height: Platform.OS === 'android' ? 52 : undefined,
+    color: colors.text,
   },
   actions: {
     gap: 12,
@@ -487,31 +496,33 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   btnPrimary: {
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.accent,
   },
   btnPrimaryText: {
-    color: '#fff',
+    color: colors.accentText,
     fontWeight: '600',
     fontSize: 16,
   },
   btnConfirm: {
-    backgroundColor: '#16a34a',
+    backgroundColor: colors.success,
   },
   btnIgnore: {
-    backgroundColor: '#fff',
+    backgroundColor: 'transparent',
     borderWidth: 2,
-    borderColor: '#d1d5db',
+    borderColor: colors.border,
   },
   btnIgnoreText: {
-    color: '#374151',
+    color: colors.textMuted,
     fontWeight: '600',
     fontSize: 16,
   },
   btnBack: {
-    backgroundColor: '#f3f4f6',
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   btnBackText: {
-    color: '#374151',
+    color: colors.text,
     fontWeight: '600',
     fontSize: 16,
   },

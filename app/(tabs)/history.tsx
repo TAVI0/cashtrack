@@ -8,6 +8,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { colors } from '../../lib/theme';
 import { listReceipts } from '../../lib/receipts';
 import ReceiptCard from '../../components/ReceiptCard';
 import type { Receipt, Status } from '../../lib/types';
@@ -69,7 +70,7 @@ export default function HistoryScreen() {
       </View>
 
       {loading ? (
-        <ActivityIndicator size="large" color="#2563eb" style={styles.spinner} />
+        <ActivityIndicator size="large" color={colors.accent} style={styles.spinner} />
       ) : (
         <FlatList
           data={visible}
@@ -97,7 +98,7 @@ export default function HistoryScreen() {
 const styles = StyleSheet.create({
   container: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.bg,
     paddingTop: 56,
   },
   title: {
@@ -105,6 +106,7 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     marginBottom: 12,
     paddingHorizontal: 16,
+    color: colors.text,
   },
   chipRow: {
     flexDirection: 'row',
@@ -116,18 +118,21 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 6,
     borderRadius: 999,
-    backgroundColor: '#e5e7eb',
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   chipActive: {
-    backgroundColor: '#2563eb',
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
   },
   chipText: {
     fontSize: 13,
-    color: '#374151',
+    color: colors.textMuted,
     fontWeight: '500',
   },
   chipTextActive: {
-    color: '#fff',
+    color: colors.accentText,
   },
   list: {
     paddingHorizontal: 16,
@@ -138,7 +143,7 @@ const styles = StyleSheet.create({
   },
   empty: {
     textAlign: 'center',
-    color: '#6b7280',
+    color: colors.textMuted,
     marginTop: 40,
     paddingHorizontal: 24,
     fontSize: 15,

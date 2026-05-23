@@ -8,6 +8,7 @@ import {
   TouchableOpacity,
   Alert,
 } from 'react-native';
+import { colors } from '../../lib/theme';
 import { useState, useCallback } from 'react';
 import { useFocusEffect } from 'expo-router';
 import {
@@ -71,17 +72,17 @@ export default function DashboardScreen() {
       <Text style={styles.title}>Comprobantes</Text>
 
       {stats === null ? (
-        <ActivityIndicator size="large" color="#2563eb" />
+        <ActivityIndicator size="large" color={colors.accent} />
       ) : (
         <>
           <View style={styles.grid}>
             <StatCard label="Total" value={String(stats.total)} />
-            <StatCard label="Confirmados" value={String(stats.confirmed)} color="#16a34a" />
-            <StatCard label="Pendientes" value={String(stats.pending)} color="#d97706" />
+            <StatCard label="Confirmados" value={String(stats.confirmed)} color={colors.statusConfirmedText} />
+            <StatCard label="Pendientes" value={String(stats.pending)} color={colors.statusPendingText} />
             <StatCard
               label="Cargado este mes"
               value={`$${stats.monthTotal.toFixed(2)}`}
-              color="#2563eb"
+              color={colors.accent}
               wide
             />
           </View>
@@ -117,7 +118,7 @@ export default function DashboardScreen() {
 function StatCard({
   label,
   value,
-  color = '#111',
+  color = colors.text,
   wide = false,
 }: {
   label: string;
@@ -136,7 +137,7 @@ function StatCard({
 const styles = StyleSheet.create({
   scroll: {
     flex: 1,
-    backgroundColor: '#f9fafb',
+    backgroundColor: colors.bg,
   },
   container: {
     paddingTop: 56,
@@ -147,6 +148,7 @@ const styles = StyleSheet.create({
     fontSize: 24,
     fontWeight: 'bold',
     marginBottom: 20,
+    color: colors.text,
   },
   grid: {
     flexDirection: 'row',
@@ -154,22 +156,19 @@ const styles = StyleSheet.create({
     gap: 12,
   },
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.bgElevated,
     borderRadius: 12,
     padding: 16,
     width: '47%',
-    shadowColor: '#000',
-    shadowOpacity: 0.05,
-    shadowRadius: 4,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   cardWide: {
     width: '100%',
   },
   cardLabel: {
     fontSize: 13,
-    color: '#6b7280',
+    color: colors.textMuted,
     marginBottom: 4,
   },
   cardValue: {
@@ -182,26 +181,23 @@ const styles = StyleSheet.create({
   sectionTitle: {
     fontSize: 16,
     fontWeight: '700',
-    color: '#111',
+    color: colors.text,
     marginBottom: 12,
   },
   categoryRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: '#fff',
+    backgroundColor: colors.bgElevated,
     borderRadius: 10,
     padding: 14,
     marginBottom: 8,
-    shadowColor: '#000',
-    shadowOpacity: 0.04,
-    shadowRadius: 3,
-    shadowOffset: { width: 0, height: 1 },
-    elevation: 1,
+    borderWidth: 1,
+    borderColor: colors.border,
   },
   categoryName: {
     fontSize: 14,
-    color: '#374151',
+    color: colors.text,
     fontWeight: '600',
     flex: 1,
   },
@@ -210,12 +206,12 @@ const styles = StyleSheet.create({
   },
   categoryCount: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: colors.textMuted,
   },
   categoryAmount: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#2563eb',
+    color: colors.accent,
   },
   clearBtn: {
     marginTop: 40,
@@ -223,12 +219,12 @@ const styles = StyleSheet.create({
     paddingHorizontal: 20,
     paddingVertical: 10,
     borderRadius: 8,
-    backgroundColor: '#fee2e2',
+    backgroundColor: '#2a1010',
     borderWidth: 1,
-    borderColor: '#fca5a5',
+    borderColor: colors.danger,
   },
   clearBtnText: {
-    color: '#b91c1c',
+    color: colors.danger,
     fontWeight: '600',
     fontSize: 14,
   },

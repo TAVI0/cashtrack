@@ -1,5 +1,6 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
 import type { Receipt, Status } from '../lib/types';
+import { colors } from '../lib/theme';
 
 interface Props {
   receipt: Receipt;
@@ -14,9 +15,9 @@ const STATUS_LABEL: Record<Status, string> = {
 };
 
 const STATUS_COLOR: Record<Status, { bg: string; text: string }> = {
-  confirmed: { bg: '#f0fdf4', text: '#166534' },
-  pending: { bg: '#fffbeb', text: '#92400e' },
-  ignored: { bg: '#f3f4f6', text: '#6b7280' },
+  confirmed: { bg: colors.statusConfirmedBg, text: colors.statusConfirmedText },
+  pending: { bg: colors.statusPendingBg, text: colors.statusPendingText },
+  ignored: { bg: colors.statusIgnoredBg, text: colors.statusIgnoredText },
 };
 
 export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
@@ -63,15 +64,12 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
 
 const styles = StyleSheet.create({
   card: {
-    backgroundColor: '#fff',
+    backgroundColor: colors.bgElevated,
     borderRadius: 12,
     padding: 16,
     marginBottom: 10,
-    shadowColor: '#000',
-    shadowOpacity: 0.06,
-    shadowRadius: 6,
-    shadowOffset: { width: 0, height: 2 },
-    elevation: 2,
+    borderWidth: 1,
+    borderColor: colors.border,
     gap: 4,
   },
   row: {
@@ -81,7 +79,7 @@ const styles = StyleSheet.create({
   },
   date: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   dateCategoryRow: {
     flexDirection: 'row',
@@ -91,7 +89,7 @@ const styles = StyleSheet.create({
   },
   dot: {
     fontSize: 12,
-    color: '#9ca3af',
+    color: colors.textMuted,
   },
   badge: {
     paddingHorizontal: 8,
@@ -105,20 +103,20 @@ const styles = StyleSheet.create({
   name: {
     fontSize: 16,
     fontWeight: '600',
-    color: '#111',
+    color: colors.text,
   },
   amount: {
     fontSize: 15,
     fontWeight: '700',
-    color: '#2563eb',
+    color: colors.accent,
   },
   category: {
     fontSize: 12,
-    color: '#6b7280',
+    color: colors.textMuted,
   },
   subtitle: {
     fontSize: 12,
-    color: '#92400e',
+    color: colors.statusPendingText,
     marginTop: 2,
   },
 });

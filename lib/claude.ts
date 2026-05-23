@@ -1,0 +1,77 @@
+/**
+ * lib/claude.ts
+ * Thin HTTP client for the Anthropic Messages API (vision).
+ * API key is read from process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY.
+ */
+
+/** Target model alias. Fallback: 'claude-sonnet-4-20250514' if the API rejects this. */
+export const CLAUDE_MODEL = 'claude-sonnet-4-5';
+
+export const CLAUDE_API_URL = 'https://api.anthropic.com/v1/messages';
+
+export interface ClaudeVisionArgs {
+  imageBase64: string;
+  mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
+  prompt: string;
+}
+
+/**
+ * Sends a base64-encoded image + text prompt to Claude and returns the
+ * raw text of `content[0].text` from the response.
+ *
+ * Throws before fetching if the API key env var is absent or empty.
+ * Throws on non-200 responses, including a body excerpt for debugging.
+ */
+export async function callClaudeVision(args: ClaudeVisionArgs): Promise<string> {
+  const apiKey = process.env.EXPO_PUBLIC_ANTHROPIC_API_KEY;
+  if (!apiKey) {
+    throw new Error('Missing EXPO_PUBLIC_ANTHROPIC_API_KEY — set this environment variable before calling callClaudeVision.');
+  }
+
+  const body = {
+    model: CLAUDE_MODEL,
+    max_tokens: 2000,
+    messages: [
+      {
+        role: 'user',
+        content: [
+          {
+            type: 'image',
+            source: {
+              type: 'base64',
+              media_type: args.mediaType,
+              data: args.imageBase64,
+            },
+          },
+          {
+            type: 'text',
+            text: args.prompt,
+          },
+        ],
+      },
+    ],
+  };
+
+  const res = await fetch(CLAUDE_API_URL, {
+    method: 'POST',
+    headers: {
+      'content-type': 'application/json',
+      'x-api-key': apiKey,
+      'anthropic-version': '2023-06-01',
+    },
+    body: JSON.stringify(body),
+  });
+
+  if (!res.ok) {
+    const errText = await res.text();
+    const excerpt = errText.slice(0, 400);
+    throw new Error(`Claude API error ${res.status}: ${excerpt}`);
+  }
+
+  const data = await res.json() as { content: Array<{ text: string }> };
+  const text = data?.content?.[0]?.text;
+  if (typeof text !== 'string') {
+    throw new Error('Claude response is missing content[0].text');
+  }
+  return text;
+}

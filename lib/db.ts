@@ -1,0 +1,200 @@
+/**
+ * lib/db.ts
+ * Database initialization, migration ladder, and singleton accessor.
+ * Uses expo-sqlite async API (SDK 51+).
+ */
+
+import * as SQLite from 'expo-sqlite';
+import { DEFAULT_CATEGORIES } from '../constants/categories';
+
+type SQLiteDatabase = SQLite.SQLiteDatabase;
+
+// Memoized singleton — cache the IN-FLIGHT promise so concurrent callers
+// during boot share the same init (avoids "no transaction is active" and
+// NullPointerException races when getDb() is called from multiple screens
+// before migrations finish).
+let _dbPromise: Promise<SQLiteDatabase> | null = null;
+
+async function openAndMigrate(): Promise<SQLiteDatabase> {
+  const db = await SQLite.openDatabaseAsync('comprob.db');
+  await db.execAsync('PRAGMA journal_mode = WAL;');
+  await db.execAsync('PRAGMA foreign_keys = ON;');
+  await runMigrations(db);
+  return db;
+}
+
+export async function getDb(): Promise<SQLiteDatabase> {
+  if (_dbPromise === null) {
+    _dbPromise = openAndMigrate().catch((err) => {
+      _dbPromise = null; // allow retry on failure
+      throw err;
+    });
+  }
+  return _dbPromise;
+}
+
+/**
+ * Convenience wrapper used for boot-time smoke check in _layout.tsx.
+ */
+export async function initDb(): Promise<void> {
+  await getDb();
+}
+
+// ---------------------------------------------------------------------------
+// Migration ladder
+// ---------------------------------------------------------------------------
+
+interface Migration {
+  version: number;
+  up: (db: SQLiteDatabase) => Promise<void>;
+}
+
+const MIGRATIONS: Migration[] = [
+  { version: 1, up: migrateV1 },
+  { version: 2, up: migrateV2 },
+];
+
+async function runMigrations(db: SQLiteDatabase): Promise<void> {
+  const row = await db.getFirstAsync<{ user_version: number }>(
+    'PRAGMA user_version',
+  );
+  const currentVersion = row?.user_version ?? 0;
+
+  for (const migration of MIGRATIONS) {
+    if (migration.version > currentVersion) {
+      await db.withTransactionAsync(async () => {
+        await migration.up(db);
+      });
+      // PRAGMA user_version must be set outside the transaction — some
+      // expo-sqlite builds silently ignore PRAGMA writes within a tx.
+      await db.execAsync(`PRAGMA user_version = ${migration.version}`);
+    }
+  }
+}
+
+async function migrateV1(db: SQLiteDatabase): Promise<void> {
+  // Create all 4 tables
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS receipts (
+      id                  TEXT PRIMARY KEY,
+      created_at          TEXT NOT NULL,
+      updated_at          TEXT NOT NULL,
+      receipt_date        TEXT,
+      receipt_time        TEXT,
+      amount              REAL,
+      currency            TEXT DEFAULT 'ARS',
+      amount_usd          REAL,
+      exchange_rate       REAL,
+      issuer_name         TEXT,
+      issuer_cuit         TEXT,
+      issuer_type         TEXT,
+      issuer_platform     TEXT,
+      issuer_address      TEXT,
+      issuer_phone        TEXT,
+      issuer_email        TEXT,
+      recipient_name      TEXT,
+      recipient_cuit      TEXT,
+      recipient_alias     TEXT,
+      recipient_cbu       TEXT,
+      recipient_bank      TEXT,
+      recipient_account   TEXT,
+      recipient_type      TEXT,
+      receipt_number      TEXT,
+      reference_code      TEXT,
+      payment_method      TEXT,
+      payment_type        TEXT,
+      document_type       TEXT,
+      category            TEXT,
+      subcategory         TEXT,
+      tags                TEXT,
+      description         TEXT,
+      status              TEXT DEFAULT 'pending',
+      ai_confidence       REAL,
+      ai_raw_response     TEXT,
+      needs_review        INTEGER DEFAULT 1,
+      image_uri           TEXT,
+      image_hash          TEXT,
+      extra_data          TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS categories (
+      id          TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      icon        TEXT,
+      color       TEXT,
+      is_default  INTEGER DEFAULT 0,
+      parent_id   TEXT
+    );
+
+    CREATE TABLE IF NOT EXISTS pending_reviews (
+      id              TEXT PRIMARY KEY,
+      receipt_id      TEXT NOT NULL REFERENCES receipts(id),
+      reason          TEXT,
+      created_at      TEXT NOT NULL,
+      reminded_at     TEXT,
+      reminder_count  INTEGER DEFAULT 0
+    );
+
+    CREATE TABLE IF NOT EXISTS sync_log (
+      id          TEXT PRIMARY KEY,
+      table_name  TEXT NOT NULL,
+      record_id   TEXT NOT NULL,
+      action      TEXT NOT NULL,
+      synced      INTEGER DEFAULT 0,
+      created_at  TEXT NOT NULL
+    );
+  `);
+
+  // Seed default categories — INSERT OR IGNORE for idempotency
+  for (const cat of DEFAULT_CATEGORIES) {
+    await db.runAsync(
+      'INSERT OR IGNORE INTO categories (id, name, icon, color, is_default, parent_id) VALUES (?, ?, ?, ?, 1, NULL)',
+      [cat.id, cat.name, cat.icon, cat.color],
+    );
+  }
+}
+
+async function migrateV2(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS lookup_values (
+      id         TEXT PRIMARY KEY,
+      kind       TEXT NOT NULL,
+      value      TEXT NOT NULL,
+      label      TEXT NOT NULL,
+      is_default INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 100,
+      UNIQUE(kind, value)
+    );
+  `);
+
+  // Seed defaults
+  const seedData: Array<{ kind: string; value: string; label: string; order: number }> = [
+    // payment_method
+    { kind: 'payment_method', value: 'transferencia', label: 'Transferencia', order: 1 },
+    { kind: 'payment_method', value: 'debito',        label: 'Débito',        order: 2 },
+    { kind: 'payment_method', value: 'credito',       label: 'Crédito',       order: 3 },
+    { kind: 'payment_method', value: 'efectivo',      label: 'Efectivo',      order: 4 },
+    { kind: 'payment_method', value: 'qr',            label: 'QR',            order: 5 },
+    { kind: 'payment_method', value: 'otro',          label: 'Otro',          order: 6 },
+    // payment_type
+    { kind: 'payment_type', value: 'ingreso',    label: 'Ingreso',    order: 1 },
+    { kind: 'payment_type', value: 'egreso',     label: 'Egreso',     order: 2 },
+    { kind: 'payment_type', value: 'devolucion', label: 'Devolución', order: 3 },
+    { kind: 'payment_type', value: 'ajuste',     label: 'Ajuste',     order: 4 },
+    // document_type
+    { kind: 'document_type', value: 'factura',                  label: 'Factura',                  order: 1 },
+    { kind: 'document_type', value: 'recibo',                   label: 'Recibo',                   order: 2 },
+    { kind: 'document_type', value: 'ticket',                   label: 'Ticket',                   order: 3 },
+    { kind: 'document_type', value: 'comprobante_transferencia',label: 'Comp. transferencia',       order: 4 },
+    { kind: 'document_type', value: 'recibo_sueldo',            label: 'Recibo de sueldo',         order: 5 },
+    { kind: 'document_type', value: 'otro',                     label: 'Otro',                     order: 6 },
+  ];
+
+  for (const row of seedData) {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO lookup_values (id, kind, value, label, is_default, sort_order)
+       VALUES (?, ?, ?, ?, 1, ?)`,
+      [`lv-${row.kind}-${row.value}`, row.kind, row.value, row.label, row.order],
+    );
+  }
+}

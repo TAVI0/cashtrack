@@ -206,7 +206,7 @@ const styles = StyleSheet.create({
   },
   container: {
     paddingTop: 20,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 40,
   },
   title: {

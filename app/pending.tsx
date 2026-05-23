@@ -71,17 +71,17 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
     backgroundColor: colors.bg,
-    paddingTop: 56,
+    paddingTop: 20,
   },
   title: {
     fontSize: 22,
     fontWeight: 'bold',
     marginBottom: 12,
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     color: colors.text,
   },
   list: {
-    paddingHorizontal: 16,
+    paddingHorizontal: 20,
     paddingBottom: 24,
   },
   spinner: {

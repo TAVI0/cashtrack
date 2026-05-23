@@ -205,7 +205,7 @@ const styles = StyleSheet.create({
     backgroundColor: colors.bg,
   },
   container: {
-    paddingTop: 56,
+    paddingTop: 20,
     paddingHorizontal: 16,
     paddingBottom: 40,
   },
@@ -230,7 +230,8 @@ const styles = StyleSheet.create({
   grid: {
     flexDirection: 'row',
     flexWrap: 'wrap',
-    gap: 12,
+    justifyContent: 'space-between',
+    rowGap: 12,
   },
   card: {
     backgroundColor: colors.bgElevated,
@@ -240,7 +241,7 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
   },
   cardHalf: {
-    width: '47%',
+    width: '48.5%',
   },
   cardWide: {
     width: '100%',

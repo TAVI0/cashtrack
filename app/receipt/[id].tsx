@@ -24,6 +24,25 @@ import { colors } from '../../lib/theme';
 import { formatSignedAmount } from '../../lib/format';
 import { useHideAmounts } from '../../lib/hideAmounts';
 
+/** snake_case → "Snake Case" */
+function formatExtraKey(k: string): string {
+  return k
+    .replace(/_/g, ' ')
+    .replace(/\b\w/g, (c) => c.toUpperCase());
+}
+
+/** Renderiza valores de extra_data como string legible. */
+function formatExtraValue(v: unknown): string {
+  if (v === null || v === undefined) return '—';
+  if (typeof v === 'string') return v;
+  if (typeof v === 'number' || typeof v === 'boolean') return String(v);
+  try {
+    return JSON.stringify(v);
+  } catch {
+    return String(v);
+  }
+}
+
 /** ISO 8601 → "YYYY-MM-DD HH:mm" in local time, fallback al string crudo. */
 function formatStamp(iso: string): string {
   const d = new Date(iso);
@@ -409,6 +428,23 @@ export default function ReceiptDetailScreen() {
           textAlignVertical="top"
         />
 
+        {/* Datos extra (read-only): metadata adicional que devolvió la IA y no entra en ninguna columna */}
+        {receipt.extra_data && Object.keys(receipt.extra_data).length > 0 && (
+          <>
+            <Text style={styles.label}>Datos extra</Text>
+            <View style={styles.extraBox}>
+              {Object.entries(receipt.extra_data).map(([k, v]) => (
+                <View key={k} style={styles.extraRow}>
+                  <Text style={styles.extraKey}>{formatExtraKey(k)}</Text>
+                  <Text style={styles.extraValue} selectable>
+                    {formatExtraValue(v)}
+                  </Text>
+                </View>
+              ))}
+            </View>
+          </>
+        )}
+
         {/* Actions */}
         <View style={styles.actions}>
           <TouchableOpacity
@@ -539,6 +575,31 @@ const styles = StyleSheet.create({
   inputMultiline: {
     height: 80,
     textAlignVertical: 'top',
+  },
+  extraBox: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.bgElevated,
+    paddingVertical: 4,
+    paddingHorizontal: 12,
+  },
+  extraRow: {
+    paddingVertical: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  extraKey: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    marginBottom: 2,
+  },
+  extraValue: {
+    fontSize: 14,
+    color: colors.text,
   },
   pickerWrapper: {
     borderWidth: 1,

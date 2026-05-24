@@ -72,6 +72,9 @@ export default function NewReceiptScreen() {
         placeholderTextColor={colors.textMuted}
       />
 
+      <Text style={styles.label}>Etiquetas</Text>
+      <TagPicker selected={tags} onChange={setTags} />
+
       <Text style={styles.label}>Monto</Text>
       <TextInput
         style={styles.input}
@@ -109,9 +112,6 @@ export default function NewReceiptScreen() {
         placeholder="Nombre del destinatario"
         placeholderTextColor={colors.textMuted}
       />
-
-      <Text style={styles.label}>Etiquetas</Text>
-      <TagPicker selected={tags} onChange={setTags} />
 
       <Text style={styles.label}>Descripción</Text>
       <TextInput

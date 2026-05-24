@@ -285,6 +285,9 @@ export default function ReceiptDetailScreen() {
         ) : null}
 
         {/* Editable fields */}
+        <Text style={styles.label}>Tipo de operación</Text>
+        <TypeToggle value={paymentType} onChange={setPaymentType} />
+
         <Text style={styles.label}>Fecha del comprobante</Text>
         <TextInput
           style={styles.input}
@@ -293,6 +296,23 @@ export default function ReceiptDetailScreen() {
           placeholder="YYYY-MM-DD"
           placeholderTextColor={colors.textMuted}
         />
+
+        <Text style={styles.label}>Etiquetas</Text>
+
+        {/* Tag suggestion chip from Claude */}
+        {tagSuggestion && (
+          <TouchableOpacity
+            style={styles.suggestionChip}
+            onPress={handleAddSuggestedTag}
+            activeOpacity={0.75}
+          >
+            <Text style={styles.suggestionChipText}>
+              Claude sugirió: <Text style={styles.suggestionChipBold}>{tagSuggestion}</Text> — agregar como etiqueta
+            </Text>
+          </TouchableOpacity>
+        )}
+
+        <TagPicker selected={tags} onChange={setTags} />
 
         <Text style={styles.label}>Monto</Text>
         <TextInput
@@ -331,26 +351,6 @@ export default function ReceiptDetailScreen() {
           placeholder="Nombre del destinatario"
           placeholderTextColor={colors.textMuted}
         />
-
-        <Text style={styles.label}>Etiquetas</Text>
-
-        {/* Tag suggestion chip from Claude */}
-        {tagSuggestion && (
-          <TouchableOpacity
-            style={styles.suggestionChip}
-            onPress={handleAddSuggestedTag}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.suggestionChipText}>
-              Claude sugirió: <Text style={styles.suggestionChipBold}>{tagSuggestion}</Text> — agregar como etiqueta
-            </Text>
-          </TouchableOpacity>
-        )}
-
-        <TagPicker selected={tags} onChange={setTags} />
-
-        <Text style={styles.label}>Tipo de operación</Text>
-        <TypeToggle value={paymentType} onChange={setPaymentType} />
 
         <Text style={styles.label}>Método de pago</Text>
         <View style={styles.pickerWrapper}>

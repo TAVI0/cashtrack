@@ -14,6 +14,14 @@ export const EXTRACTION_PROMPT = `Sos un asistente especializado en extraer info
 Analizá el siguiente comprobante y extraé TODA la información disponible.
 Respondé ÚNICAMENTE con un objeto JSON válido, sin explicaciones ni markdown.
 
+IMPORTANTE — FORMATO DE NÚMEROS ARGENTINOS:
+En Argentina los comprobantes usan formato europeo:
+- El punto (.) es separador de miles. Ejemplo: "100.000" significa cien mil (100000), NO cien.
+- La coma (,) es separador decimal. Ejemplo: "1.234,50" significa mil doscientos treinta y cuatro con cincuenta (1234.50).
+- Los centavos a veces aparecen en superíndice o fuente más chica. Ejemplo: "$1.234⁵⁰" o "$1.234 50" → interpretar como 1234.50.
+- Cuando devuelvas el campo "amount" en el JSON, hacelo en formato decimal estándar con punto (.) como separador decimal y sin separadores de miles. Ejemplo: 1234.50, no 1.234,50.
+- Si ves un número como "100.000", asumí que son miles a menos que el contexto sea claramente otro (ej: una factura de café por $100.00 sería raro en pesos argentinos).
+
 El JSON debe seguir exactamente esta estructura (usá null para campos no encontrados):
 
 {

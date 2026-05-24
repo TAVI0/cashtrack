@@ -13,6 +13,8 @@ import {
 import { colors } from '../../lib/theme';
 import { useState, useCallback } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
+import * as ImagePicker from 'expo-image-picker';
+import CaptureModal from '../../components/CaptureModal';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import {
   getDashboardStats,
@@ -29,6 +31,7 @@ export default function DashboardScreen() {
   const { hidden } = useHideAmounts();
   const [refreshing, setRefreshing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
+  const [capturePickedUri, setCapturePickedUri] = useState<string | null>(null);
 
   const loadData = useCallback(async () => {
     const [s, c] = await Promise.all([
@@ -51,10 +54,31 @@ export default function DashboardScreen() {
     setRefreshing(false);
   }
 
-  function go(path: '/receipt/new' | '/capture?source=camera' | '/capture?source=library') {
+  function go(path: '/receipt/new') {
     setAddOpen(false);
-    // small delay so the modal close animation doesn't fight with navigation
     setTimeout(() => router.push(path as never), 50);
+  }
+
+  async function pickFromCamera() {
+    setAddOpen(false);
+    const perm = await ImagePicker.requestCameraPermissionsAsync();
+    if (perm.status !== 'granted') {
+      Alert.alert('Permiso denegado', 'Para tomar fotos necesitás autorizar el acceso a la cámara.');
+      return;
+    }
+    const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (!r.canceled) setCapturePickedUri(r.assets[0].uri);
+  }
+
+  async function pickFromLibrary() {
+    setAddOpen(false);
+    const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (perm.status !== 'granted') {
+      Alert.alert('Permiso denegado', 'Para elegir imágenes necesitás autorizar el acceso a la galería.');
+      return;
+    }
+    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
+    if (!r.canceled) setCapturePickedUri(r.assets[0].uri);
   }
 
   function handleClearAll() {
@@ -136,6 +160,13 @@ export default function DashboardScreen() {
         </>
       )}
 
+      <CaptureModal
+        visible={!!capturePickedUri}
+        pickedUri={capturePickedUri}
+        onClose={() => setCapturePickedUri(null)}
+        onSuccess={() => { setCapturePickedUri(null); loadData(); }}
+      />
+
       {/* Add sheet */}
       <Modal
         visible={addOpen}
@@ -146,10 +177,10 @@ export default function DashboardScreen() {
         <Pressable style={styles.sheetBackdrop} onPress={() => setAddOpen(false)}>
           <Pressable style={styles.sheet} onPress={(e) => e.stopPropagation()}>
             <Text style={styles.sheetTitle}>¿Cómo querés agregar el comprobante?</Text>
-            <TouchableOpacity style={styles.sheetBtn} onPress={() => go('/capture?source=camera')} activeOpacity={0.8}>
+            <TouchableOpacity style={styles.sheetBtn} onPress={pickFromCamera} activeOpacity={0.8}>
               <Text style={styles.sheetBtnText}>📷  Tomar foto</Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetBtn} onPress={() => go('/capture?source=library')} activeOpacity={0.8}>
+            <TouchableOpacity style={styles.sheetBtn} onPress={pickFromLibrary} activeOpacity={0.8}>
               <Text style={styles.sheetBtnText}>🖼  Elegir de galería</Text>
             </TouchableOpacity>
             <TouchableOpacity style={[styles.sheetBtn, styles.sheetBtnSecondary]} onPress={() => go('/receipt/new')} activeOpacity={0.8}>

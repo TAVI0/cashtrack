@@ -57,6 +57,18 @@ export async function callClaudeVision(args: ClaudeVisionArgs): Promise<string> 
     ],
   };
 
+  const t0 = Date.now();
+  console.log(
+    '[claude] →',
+    JSON.stringify({
+      model: CLAUDE_MODEL,
+      max_tokens: body.max_tokens,
+      mediaType: args.mediaType,
+      imageBase64Bytes: args.imageBase64.length,
+      promptChars: args.prompt.length,
+    }),
+  );
+
   const res = await fetch(CLAUDE_API_URL, {
     method: 'POST',
     headers: {
@@ -67,16 +79,34 @@ export async function callClaudeVision(args: ClaudeVisionArgs): Promise<string> 
     body: JSON.stringify(body),
   });
 
+  const elapsedMs = Date.now() - t0;
+
   if (!res.ok) {
     const errText = await res.text();
     const excerpt = errText.slice(0, 400);
+    console.warn(`[claude] ← ERROR ${res.status} (${elapsedMs}ms):`, excerpt);
     throw new Error(`Claude API error ${res.status}: ${excerpt}`);
   }
 
-  const data = await res.json() as { content: Array<{ text: string }> };
+  const data = (await res.json()) as {
+    content: Array<{ text: string }>;
+    usage?: { input_tokens: number; output_tokens: number };
+    stop_reason?: string;
+  };
   const text = data?.content?.[0]?.text;
   if (typeof text !== 'string') {
+    console.warn('[claude] ← respuesta sin content[0].text', data);
     throw new Error('Claude response is missing content[0].text');
   }
+
+  console.log(
+    `[claude] ← ${elapsedMs}ms`,
+    JSON.stringify({
+      stop_reason: data.stop_reason ?? null,
+      usage: data.usage ?? null,
+    }),
+  );
+  console.log('[claude] ← raw text:\n' + text);
+
   return text;
 }

@@ -14,13 +14,32 @@ export const EXTRACTION_PROMPT = `Sos un asistente especializado en extraer info
 Analizá el siguiente comprobante y extraé TODA la información disponible.
 Respondé ÚNICAMENTE con un objeto JSON válido, sin explicaciones ni markdown.
 
-IMPORTANTE — FORMATO DE NÚMEROS ARGENTINOS:
-En Argentina los comprobantes usan formato europeo:
-- El punto (.) es separador de miles. Ejemplo: "100.000" significa cien mil (100000), NO cien.
-- La coma (,) es separador decimal. Ejemplo: "1.234,50" significa mil doscientos treinta y cuatro con cincuenta (1234.50).
-- Los centavos a veces aparecen en superíndice o fuente más chica. Ejemplo: "$1.234⁵⁰" o "$1.234 50" → interpretar como 1234.50.
-- Cuando devuelvas el campo "amount" en el JSON, hacelo en formato decimal estándar con punto (.) como separador decimal y sin separadores de miles. Ejemplo: 1234.50, no 1.234,50.
-- Si ves un número como "100.000", asumí que son miles a menos que el contexto sea claramente otro (ej: una factura de café por $100.00 sería raro en pesos argentinos).
+REGLA CRÍTICA — FORMATO DE NÚMEROS ARGENTINOS (leer dos veces):
+
+Los comprobantes argentinos usan formato europeo, OPUESTO al inglés/US:
+- El PUNTO (.) es separador de MILES, no decimal.
+- La COMA (,) es separador DECIMAL.
+- Los centavos suelen ir en superíndice o tipografía más chica al final del número.
+
+Convertí SIEMPRE a formato JSON estándar (punto como decimal, sin separador de miles), y NUNCA REDONDEES. Tenés que conservar los centavos exactos. Ejemplos obligatorios:
+
+  Lo que ves en el comprobante  →  "amount" en el JSON
+  ─────────────────────────────────────────────────────
+  $100.000                       →  100000
+  $100.000,50                    →  100000.50
+  $1.234,56                      →  1234.56
+  $269.575,38                    →  269575.38
+  $269.575 (con "38" arriba)     →  269575.38
+  $26.857,38                     →  26857.38
+  $50,00                         →  50
+  $1.500                         →  1500
+
+PROHIBIDO:
+- Devolver 269.58 cuando viste "$269.575,38" (¡eso sería ducientos sesenta y nueve, no doscientos sesenta y nueve mil!).
+- Redondear a 2 decimales si los centavos están explícitos.
+- Tratar el punto como decimal en pesos argentinos.
+
+Si tenés DUDA sobre el monto, poné needs_review: true y explicá en review_reason.
 
 El JSON debe seguir exactamente esta estructura (usá null para campos no encontrados):
 
@@ -156,6 +175,9 @@ export function parseExtractionResponse(text: string): ExtractedReceipt {
     throw new ExtractError('Missing required key: needs_review', text);
   }
 
+  const amountBefore = typeof obj.amount === 'number' ? obj.amount : null;
+  const usdBefore = typeof obj.amount_usd === 'number' ? obj.amount_usd : null;
+
   // Defensa contra mala interpretación de formato europeo de números.
   if (typeof obj.amount === 'number') {
     obj.amount = normalizeAmount(obj.amount);
@@ -163,6 +185,26 @@ export function parseExtractionResponse(text: string): ExtractedReceipt {
   if (typeof obj.amount_usd === 'number') {
     obj.amount_usd = normalizeAmount(obj.amount_usd);
   }
+
+  console.log(
+    '[extract] parsed:',
+    JSON.stringify({
+      amount_raw: amountBefore,
+      amount_normalized: obj.amount,
+      amount_usd_raw: usdBefore,
+      amount_usd_normalized: obj.amount_usd,
+      currency: obj.currency ?? null,
+      receipt_date: obj.receipt_date ?? null,
+      issuer_name: obj.issuer_name ?? null,
+      recipient_name: obj.recipient_name ?? null,
+      category_suggestion: obj.category_suggestion ?? null,
+      tags_suggestion: obj.tags_suggestion ?? null,
+      payment_type: obj.payment_type ?? null,
+      confidence: obj.confidence,
+      needs_review: obj.needs_review,
+      review_reason: obj.review_reason ?? null,
+    }),
+  );
 
   return obj as unknown as ExtractedReceipt;
 }

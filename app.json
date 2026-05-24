@@ -25,6 +25,10 @@
         "CAMERA",
         "READ_MEDIA_IMAGES",
         "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
         "WRITE_EXTERNAL_STORAGE"
       ]
     },
@@ -47,6 +51,12 @@
         "projectId": "ef9e436d-59f2-44a4-97d8-9cf352956f17"
       }
     },
-    "owner": "mtavio"
+    "owner": "mtavio",
+    "runtimeVersion": {
+      "policy": "appVersion"
+    },
+    "updates": {
+      "url": "https://u.expo.dev/ef9e436d-59f2-44a4-97d8-9cf352956f17"
+    }
   }
 }

@@ -24,6 +24,14 @@ import { colors } from '../../lib/theme';
 import { formatSignedAmount } from '../../lib/format';
 import { useHideAmounts } from '../../lib/hideAmounts';
 
+/** ISO 8601 → "YYYY-MM-DD HH:mm" in local time, fallback al string crudo. */
+function formatStamp(iso: string): string {
+  const d = new Date(iso);
+  if (isNaN(d.getTime())) return iso.slice(0, 16).replace('T', ' ');
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())} ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+}
+
 export default function ReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
@@ -259,8 +267,13 @@ export default function ReceiptDetailScreen() {
         {/* Read-only header */}
         <View style={styles.header}>
           <Text style={styles.headerDate}>
-            Creado: {receipt.created_at.slice(0, 10)}
+            Creado: {formatStamp(receipt.created_at)}
           </Text>
+          {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
+            <Text style={styles.headerDate}>
+              Modificado: {formatStamp(receipt.updated_at)}
+            </Text>
+          )}
           {receipt.ai_confidence !== null && (
             <Text style={styles.headerConf}>
               Confianza IA: {Math.round(receipt.ai_confidence * 100)}%

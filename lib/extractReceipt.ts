@@ -94,8 +94,39 @@ export function stripMarkdownFences(text: string): string {
 }
 
 /**
+ * Sanea un monto que Claude pudo haber malinterpretado por confundir el
+ * separador europeo con el formato US. En pesos argentinos los montos
+ * SIEMPRE tienen 0 o 2 decimales (centavos). Si recibimos algo como
+ * 26.85738 (5 decimales), es casi seguro que el monto real es 26857.38 —
+ * Claude movió el decimal a la izquierda. Shifteamos a la derecha hasta
+ * quedar con exactamente 2 decimales.
+ *
+ * Exportada para tests.
+ */
+export function normalizeAmount(raw: number | null | undefined): number | null {
+  if (raw === null || raw === undefined) return null;
+  if (!isFinite(raw)) return null;
+  if (raw === 0) return 0;
+
+  const abs = Math.abs(raw);
+  // Use toFixed para evitar artefactos de float (e.g. 0.1+0.2)
+  const str = abs.toString();
+  const dot = str.indexOf('.');
+  if (dot === -1) return raw; // entero, no hay nada que arreglar
+
+  const decimals = str.length - dot - 1;
+  if (decimals <= 2) return raw; // 0, 1 o 2 decimales → ya está bien
+
+  // Shift: queremos que queden 2 decimales. Multiplicamos por 10^(decimals - 2)
+  // y redondeamos al céntimo para limpiar ruido de float.
+  const shift = decimals - 2;
+  const shifted = Math.round(raw * Math.pow(10, shift) * 100) / 100;
+  return shifted;
+}
+
+/**
  * Strips markdown fences, parses JSON, validates the minimum required keys,
- * and returns the typed `ExtractedReceipt`.
+ * normalizes amount (Argentine format defense), and returns the typed receipt.
  *
  * Throws `ExtractError` on any parse or validation failure.
  */
@@ -123,6 +154,14 @@ export function parseExtractionResponse(text: string): ExtractedReceipt {
   }
   if (!('needs_review' in obj)) {
     throw new ExtractError('Missing required key: needs_review', text);
+  }
+
+  // Defensa contra mala interpretación de formato europeo de números.
+  if (typeof obj.amount === 'number') {
+    obj.amount = normalizeAmount(obj.amount);
+  }
+  if (typeof obj.amount_usd === 'number') {
+    obj.amount_usd = normalizeAmount(obj.amount_usd);
   }
 
   return obj as unknown as ExtractedReceipt;

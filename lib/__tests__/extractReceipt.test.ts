@@ -4,6 +4,7 @@ import {
   ExtractError,
   EXTRACTION_PROMPT,
   extractReceipt,
+  normalizeAmount,
 } from '../extractReceipt';
 import { callClaudeVision } from '../claude';
 
@@ -165,5 +166,52 @@ describe('extractReceipt', () => {
     await expect(
       extractReceipt({ imageBase64: 'b64', mediaType: 'image/jpeg' }),
     ).rejects.toBeInstanceOf(ExtractError);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// normalizeAmount — Argentine number-format defense
+// ---------------------------------------------------------------------------
+
+describe('normalizeAmount', () => {
+  it('returns null for null/undefined', () => {
+    expect(normalizeAmount(null)).toBeNull();
+    expect(normalizeAmount(undefined)).toBeNull();
+  });
+
+  it('returns 0 unchanged', () => {
+    expect(normalizeAmount(0)).toBe(0);
+  });
+
+  it('returns integers unchanged', () => {
+    expect(normalizeAmount(100)).toBe(100);
+    expect(normalizeAmount(26857)).toBe(26857);
+  });
+
+  it('returns amounts with 1 or 2 decimals unchanged', () => {
+    expect(normalizeAmount(100.5)).toBe(100.5);
+    expect(normalizeAmount(1234.50)).toBe(1234.50);
+    expect(normalizeAmount(99.99)).toBe(99.99);
+  });
+
+  it('fixes 5-decimal misparse: 26.85738 → 26857.38', () => {
+    expect(normalizeAmount(26.85738)).toBe(26857.38);
+  });
+
+  it('fixes 3-decimal misparse: 12.345 → 123.45 (shift to 2 decimals)', () => {
+    expect(normalizeAmount(12.345)).toBe(123.45);
+  });
+
+  it('fixes 4-decimal misparse: 1.2345 → 123.45', () => {
+    expect(normalizeAmount(1.2345)).toBe(123.45);
+  });
+
+  it('handles negative amounts', () => {
+    expect(normalizeAmount(-26.85738)).toBe(-26857.38);
+  });
+
+  it('rejects non-finite values', () => {
+    expect(normalizeAmount(Infinity)).toBeNull();
+    expect(normalizeAmount(NaN)).toBeNull();
   });
 });

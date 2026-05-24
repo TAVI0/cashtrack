@@ -8,7 +8,6 @@ import {
   Alert,
   Modal,
   StyleSheet,
-  Platform,
   Switch,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
@@ -16,12 +15,12 @@ import { colors } from '../../lib/theme';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { Ionicons } from '@expo/vector-icons';
 import {
-  listCategories,
-  createCategory,
-  updateCategory,
-  deleteCategory,
-  type Category,
-} from '../../lib/categoriesRepo';
+  listTags,
+  createTag,
+  updateTag,
+  deleteTag,
+  type Tag,
+} from '../../lib/tagsRepo';
 import {
   listLookups,
   createLookup,
@@ -87,32 +86,36 @@ function EditModal({ visible, title, initialValue, onSave, onCancel }: EditModal
 }
 
 // ---------------------------------------------------------------------------
-// Category section
+// Tag section (replaces CategorySection)
 // ---------------------------------------------------------------------------
 
-function CategorySection() {
-  const [items, setItems] = useState<Category[]>([]);
-  const [modal, setModal] = useState<{ mode: 'add' | 'edit'; item?: Category } | null>(null);
+function TagSection() {
+  const [items, setItems] = useState<Tag[]>([]);
+  const [modal, setModal] = useState<{ mode: 'add' | 'edit'; item?: Tag } | null>(null);
 
   const load = useCallback(async () => {
-    setItems(await listCategories());
+    setItems(await listTags());
   }, []);
 
   useFocusEffect(useCallback(() => { load(); }, [load]));
 
   async function handleSave(name: string) {
-    if (modal?.mode === 'add') {
-      await createCategory({ name });
-    } else if (modal?.item) {
-      await updateCategory(modal.item.id, { name });
+    try {
+      if (modal?.mode === 'add') {
+        await createTag({ name });
+      } else if (modal?.item) {
+        await updateTag(modal.item.id, { name });
+      }
+      setModal(null);
+      load();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
     }
-    setModal(null);
-    load();
   }
 
-  function confirmDelete(item: Category) {
+  function confirmDelete(item: Tag) {
     Alert.alert(
-      'Eliminar categoría',
+      'Eliminar etiqueta',
       `¿Eliminás "${item.name}"?`,
       [
         { text: 'Cancelar', style: 'cancel' },
@@ -120,7 +123,7 @@ function CategorySection() {
           text: 'Eliminar',
           style: 'destructive',
           onPress: async () => {
-            await deleteCategory(item.id);
+            await deleteTag(item.id);
             load();
           },
         },
@@ -130,7 +133,7 @@ function CategorySection() {
 
   return (
     <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Categorías</Text>
+      <Text style={styles.sectionTitle}>Etiquetas</Text>
       {items.map((item) => (
         <View key={item.id} style={styles.row}>
           <TouchableOpacity style={styles.rowLabel} onPress={() => setModal({ mode: 'edit', item })}>
@@ -149,7 +152,7 @@ function CategorySection() {
       {modal && (
         <EditModal
           visible
-          title={modal.mode === 'add' ? 'Nueva categoría' : 'Editar categoría'}
+          title={modal.mode === 'add' ? 'Nueva etiqueta' : 'Editar etiqueta'}
           initialValue={modal.item?.name ?? ''}
           onSave={handleSave}
           onCancel={() => setModal(null)}
@@ -283,9 +286,8 @@ export default function SettingsScreen() {
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <Text style={styles.title}>Ajustes</Text>
       <PrivacySection />
-      <CategorySection />
+      <TagSection />
       <LookupSection kind="payment_method" title="Métodos de pago" />
-      <LookupSection kind="payment_type" title="Tipos de operación" />
       <LookupSection kind="document_type" title="Tipos de documento" />
       <DataSection />
     </ScrollView>

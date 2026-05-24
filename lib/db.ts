@@ -82,6 +82,7 @@ const MIGRATIONS: Migration[] = [
   { version: 1, up: migrateV1 },
   { version: 2, up: migrateV2 },
   { version: 3, up: migrateV3 },
+  { version: 4, up: migrateV4 },
 ];
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
@@ -244,4 +245,43 @@ async function migrateV3(db: SQLiteDatabase): Promise<void> {
       [c.name, c.id],
     );
   }
+}
+
+/**
+ * Migration v4 — introduce the `tags` table for multi-select tag support.
+ * Seeds it with the 14 default categories. Also migrates existing receipts:
+ * any receipt with a `category` set but empty `tags` gets that category as its
+ * first tag.
+ */
+async function migrateV4(db: SQLiteDatabase): Promise<void> {
+  // Create tags table
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS tags (
+      id         TEXT PRIMARY KEY,
+      name       TEXT NOT NULL,
+      color      TEXT,
+      is_default INTEGER DEFAULT 0,
+      sort_order INTEGER DEFAULT 100
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_tags_name_nocase ON tags(name COLLATE NOCASE);
+  `);
+
+  // Seed from DEFAULT_CATEGORIES — INSERT OR IGNORE for idempotency
+  const { DEFAULT_CATEGORIES: cats } = require('../constants/categories') as { DEFAULT_CATEGORIES: Array<{ id: string; name: string; color: string }> };
+  for (let i = 0; i < cats.length; i++) {
+    const cat = cats[i];
+    await db.runAsync(
+      `INSERT OR IGNORE INTO tags (id, name, color, is_default, sort_order) VALUES (?, ?, ?, 1, ?)`,
+      [cat.id, cat.name, cat.color, i + 1],
+    );
+  }
+
+  // Migrate data: receipts with a category but no tags → set tags = ["category_name"]
+  await db.execAsync(
+    `UPDATE receipts
+     SET tags = '["' || replace(category, '"', '\\"') || '"]'
+     WHERE category IS NOT NULL
+       AND category != ''
+       AND (tags IS NULL OR tags = '[]' OR tags = '' OR tags = 'null')`,
+  );
 }

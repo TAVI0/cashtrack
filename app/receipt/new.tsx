@@ -1,4 +1,4 @@
-import { useState, useEffect } from 'react';
+import { useState } from 'react';
 import {
   View,
   Text,
@@ -8,13 +8,11 @@ import {
   Alert,
   ActivityIndicator,
   StyleSheet,
-  Platform,
 } from 'react-native';
-import { Picker } from '@react-native-picker/picker';
 import { useRouter } from 'expo-router';
 import { createManualReceipt } from '../../lib/receipts';
-import { listCategories, type Category } from '../../lib/categoriesRepo';
-import { listLookups, type LookupValue } from '../../lib/lookups';
+import TagPicker from '../../components/TagPicker';
+import TypeToggle from '../../components/TypeToggle';
 import { colors } from '../../lib/theme';
 
 export default function NewReceiptScreen() {
@@ -22,40 +20,15 @@ export default function NewReceiptScreen() {
 
   const [saving, setSaving] = useState(false);
 
-  // Lookup data
-  const [categories, setCategories] = useState<Category[]>([]);
-  const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
-  const [paymentTypes, setPaymentTypes] = useState<LookupValue[]>([]);
-  const [documentTypes, setDocumentTypes] = useState<LookupValue[]>([]);
-  const [lookupsLoading, setLookupsLoading] = useState(true);
-
   // Form fields
   const [receiptDate, setReceiptDate] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('ARS');
   const [issuerName, setIssuerName] = useState('');
   const [recipientName, setRecipientName] = useState('');
-  const [category, setCategory] = useState('');
-  const [paymentMethod, setPaymentMethod] = useState('');
-  const [paymentType, setPaymentType] = useState('');
-  const [documentType, setDocumentType] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
+  const [paymentType, setPaymentType] = useState('egreso');
   const [description, setDescription] = useState('');
-
-  useEffect(() => {
-    Promise.all([
-      listCategories(),
-      listLookups('payment_method'),
-      listLookups('payment_type'),
-      listLookups('document_type'),
-    ])
-      .then(([cats, pms, pts, dts]) => {
-        setCategories(cats);
-        setPaymentMethods(pms);
-        setPaymentTypes(pts);
-        setDocumentTypes(dts);
-      })
-      .finally(() => setLookupsLoading(false));
-  }, []);
 
   async function handleSave() {
     setSaving(true);
@@ -67,10 +40,8 @@ export default function NewReceiptScreen() {
         currency: currency || 'ARS',
         issuer_name: issuerName || null,
         recipient_name: recipientName || null,
-        category: category || null,
-        payment_method: paymentMethod || null,
+        tags,
         payment_type: paymentType || null,
-        document_type: documentType || null,
         description: description || null,
       });
       // Navigate to the newly-created receipt so user can review it
@@ -89,9 +60,8 @@ export default function NewReceiptScreen() {
         <Text style={styles.subtitle}>Ingresá los datos manualmente</Text>
       </View>
 
-      {lookupsLoading ? (
-        <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 24 }} />
-      ) : null}
+      <Text style={styles.label}>Tipo de operación</Text>
+      <TypeToggle value={paymentType} onChange={setPaymentType} />
 
       <Text style={styles.label}>Fecha del comprobante</Text>
       <TextInput
@@ -140,69 +110,8 @@ export default function NewReceiptScreen() {
         placeholderTextColor={colors.textMuted}
       />
 
-      <Text style={styles.label}>Categoría</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={category}
-          onValueChange={(v) => setCategory(v)}
-          style={styles.picker}
-          mode="dropdown"
-          dropdownIconColor={colors.text}
-        >
-          <Picker.Item label="Sin categoría" value="" />
-          {categories.map((cat) => (
-            <Picker.Item key={cat.id} label={cat.name} value={cat.name} />
-          ))}
-        </Picker>
-      </View>
-
-      <Text style={styles.label}>Método de pago</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={paymentMethod}
-          onValueChange={(v) => setPaymentMethod(v)}
-          style={styles.picker}
-          mode="dropdown"
-          dropdownIconColor={colors.text}
-        >
-          <Picker.Item label="Sin especificar" value="" />
-          {paymentMethods.map((m) => (
-            <Picker.Item key={m.id} label={m.label} value={m.value} />
-          ))}
-        </Picker>
-      </View>
-
-      <Text style={styles.label}>Tipo de operación</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={paymentType}
-          onValueChange={(v) => setPaymentType(v)}
-          style={styles.picker}
-          mode="dropdown"
-          dropdownIconColor={colors.text}
-        >
-          <Picker.Item label="Sin especificar" value="" />
-          {paymentTypes.map((t) => (
-            <Picker.Item key={t.id} label={t.label} value={t.value} />
-          ))}
-        </Picker>
-      </View>
-
-      <Text style={styles.label}>Tipo de documento</Text>
-      <View style={styles.pickerWrapper}>
-        <Picker
-          selectedValue={documentType}
-          onValueChange={(v) => setDocumentType(v)}
-          style={styles.picker}
-          mode="dropdown"
-          dropdownIconColor={colors.text}
-        >
-          <Picker.Item label="Sin especificar" value="" />
-          {documentTypes.map((d) => (
-            <Picker.Item key={d.id} label={d.label} value={d.value} />
-          ))}
-        </Picker>
-      </View>
+      <Text style={styles.label}>Etiquetas</Text>
+      <TagPicker selected={tags} onChange={setTags} />
 
       <Text style={styles.label}>Descripción</Text>
       <TextInput
@@ -286,19 +195,6 @@ const styles = StyleSheet.create({
   inputMultiline: {
     height: 80,
     textAlignVertical: 'top',
-  },
-  pickerWrapper: {
-    borderWidth: 1,
-    borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.bgInput,
-    overflow: 'hidden',
-    width: '100%',
-  },
-  picker: {
-    width: '100%',
-    height: Platform.OS === 'android' ? 52 : undefined,
-    color: colors.text,
   },
   actions: {
     gap: 12,

@@ -2,6 +2,7 @@ import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
 import { serializeTags, serializeExtraData, parseTags, parseExtraData } from './json';
+import { findTagByName } from './tagsRepo';
 import type { ExtractedReceipt, Receipt, Status } from './types';
 
 // ---------------------------------------------------------------------------
@@ -11,27 +12,24 @@ import type { ExtractedReceipt, Receipt, Status } from './types';
 /**
  * Determines the initial status of a receipt based on Claude's extraction result.
  *
- * Rules (deterministic, ADR-3):
+ * Rules (deterministic, ADR-3 updated for tags):
  *  1. `needs_review === true`  → always pending, regardless of confidence.
  *  2. `confidence >= 0.85`
- *     AND `category_suggestion` is not null/undefined
+ *     AND `hasMatchedTags === true`
  *     AND `needs_review !== true`  → confirmed/0.
  *  3. Everything else           → pending/1.
  *
  * `needs_review === null | undefined` is treated as NOT true (conservative:
  * falls to the confidence check rather than automatically triggering review).
+ * `hasMatchedTags` must be resolved by the caller before calling this function.
  */
 export function decideStatus(
-  extracted: Pick<ExtractedReceipt, 'confidence' | 'needs_review' | 'category_suggestion'>,
+  args: { confidence: number; needs_review: boolean | null | undefined; hasMatchedTags: boolean },
 ): { status: Status; needsReview: 0 | 1 } {
-  if (extracted.needs_review === true) {
+  if (args.needs_review === true) {
     return { status: 'pending', needsReview: 1 };
   }
-  if (
-    extracted.confidence >= 0.85 &&
-    extracted.category_suggestion !== null &&
-    extracted.category_suggestion !== undefined
-  ) {
+  if (args.confidence >= 0.85 && args.hasMatchedTags) {
     return { status: 'confirmed', needsReview: 0 };
   }
   return { status: 'pending', needsReview: 1 };
@@ -54,26 +52,35 @@ export async function insertReceipt(
   const now = new Date().toISOString();
   const aiRaw = JSON.stringify(extracted);
 
-  // Validamos la categoría sugerida contra las categorías existentes.
-  // Si Claude sugiere una categoría que no existe en la app, guardamos null
-  // (el detalle la mostrará como "Sin categoría" y el usuario la asigna).
-  // El match es case-insensitive y tolera espacios al principio/final.
-  const suggested = extracted.category_suggestion?.trim().toLowerCase() ?? null;
-  let matchedCategory: string | null = null;
-  if (suggested) {
-    const row = await db.getFirstAsync<{ name: string }>(
-      'SELECT name FROM categories WHERE LOWER(name) = ? LIMIT 1',
-      [suggested],
-    );
-    matchedCategory = row?.name ?? null;
+  // Build candidate tag names from Claude's suggestions.
+  // We normalize (trim) each candidate and look it up in the tags table
+  // (case-insensitive). Only matched tags are persisted; unmatched are silently
+  // discarded — the user can assign them manually from the detail screen.
+  const rawCandidates: string[] = [
+    ...(extracted.category_suggestion ? [extracted.category_suggestion] : []),
+    ...(extracted.tags_suggestion ?? []),
+  ].map((s) => s.trim()).filter(Boolean);
+
+  const matchedTagNames: string[] = [];
+  for (const candidate of rawCandidates) {
+    const tag = await findTagByName(candidate);
+    if (tag && !matchedTagNames.includes(tag.name)) {
+      matchedTagNames.push(tag.name);
+    }
   }
 
-  // decideStatus debe ver la categoría EFECTIVA (la matcheada), no la cruda
-  // que sugirió Claude — si no matchea, el comprobante debe entrar a revisión.
+  // Normalize payment_type: legacy values devolucion/ajuste from Claude → egreso
+  const rawPaymentType = extracted.payment_type;
+  const normalizedPaymentType =
+    rawPaymentType === 'devolucion' || rawPaymentType === 'ajuste'
+      ? 'egreso'
+      : rawPaymentType;
+
+  // decideStatus gates on whether at least one tag was matched.
   const { status, needsReview } = decideStatus({
     confidence: extracted.confidence,
     needs_review: extracted.needs_review,
-    category_suggestion: matchedCategory,
+    hasMatchedTags: matchedTagNames.length > 0,
   });
 
   await db.withTransactionAsync(async () => {
@@ -114,8 +121,8 @@ export async function insertReceipt(
         extracted.recipient_name, extracted.recipient_cuit, extracted.recipient_alias,
         extracted.recipient_cbu, extracted.recipient_bank, extracted.recipient_account, extracted.recipient_type,
         extracted.receipt_number, extracted.reference_code,
-        extracted.payment_method, extracted.payment_type, extracted.document_type,
-        matchedCategory, null, serializeTags(extracted.tags_suggestion ?? []), opts.description ?? null,
+        extracted.payment_method, normalizedPaymentType, extracted.document_type,
+        null, null, serializeTags(matchedTagNames), opts.description ?? null,
         status, extracted.confidence, aiRaw, needsReview,
         opts.imageUri ?? null, opts.imageHash ?? null,
         serializeExtraData(extracted.extra_data ?? {}),
@@ -325,19 +332,73 @@ export interface CategoryBreakdown {
   count: number;
 }
 
+/**
+ * Groups by the first tag in each receipt's tags JSON array.
+ * Receipts with no tags fall into "Sin etiqueta".
+ * Signature unchanged to avoid breaking the dashboard.
+ */
 export async function getMonthCategoryBreakdown(): Promise<CategoryBreakdown[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<{ category: string | null; total: number; count: number }>(
-    `SELECT category, SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN amount ELSE -amount END) as total, COUNT(*) as count
+  // Fetch all non-ignored receipts for this month and group in JS
+  // (SQLite json_each is available but Expo SQLite's JS API makes it easier
+  // to keep it simple here and avoid cross-platform JSON_EACH quirks).
+  const rows = await db.getAllAsync<{ tags: string | null; amount: number | null; payment_type: string | null }>(
+    `SELECT tags, amount, payment_type
      FROM receipts
      WHERE substr(created_at, 1, 7) = ?
-       AND status != 'ignored'
-     GROUP BY category
-     ORDER BY total DESC
-     LIMIT 5`,
+       AND status != 'ignored'`,
     [monthPrefix()],
   );
-  return rows;
+
+  const grouped: Record<string, { total: number; count: number }> = {};
+  for (const row of rows) {
+    let firstTag: string | null = null;
+    try {
+      const parsed = JSON.parse(row.tags ?? '[]') as unknown;
+      if (Array.isArray(parsed) && parsed.length > 0) {
+        firstTag = String(parsed[0]);
+      }
+    } catch {
+      // ignore
+    }
+    const key = firstTag ?? 'Sin etiqueta';
+    if (!grouped[key]) grouped[key] = { total: 0, count: 0 };
+    const signed =
+      row.payment_type === 'ingreso' || row.payment_type === 'devolucion'
+        ? row.amount ?? 0
+        : -(row.amount ?? 0);
+    grouped[key].total += signed;
+    grouped[key].count += 1;
+  }
+
+  return Object.entries(grouped)
+    .map(([category, { total, count }]) => ({ category, total, count }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 5);
+}
+
+/**
+ * Returns an array of unique tag names currently present in any receipt.
+ * Useful for populating filter chips in the history screen.
+ */
+export async function listAllUsedTags(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ tags: string | null }>(
+    `SELECT DISTINCT tags FROM receipts WHERE tags IS NOT NULL AND tags != '[]' AND tags != ''`,
+    [],
+  );
+  const set = new Set<string>();
+  for (const row of rows) {
+    try {
+      const parsed = JSON.parse(row.tags ?? '[]') as unknown;
+      if (Array.isArray(parsed)) {
+        for (const t of parsed) set.add(String(t));
+      }
+    } catch {
+      // ignore
+    }
+  }
+  return Array.from(set).sort();
 }
 
 // ---------------------------------------------------------------------------

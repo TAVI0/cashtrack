@@ -48,10 +48,13 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
       <View style={styles.row}>
         <View style={styles.dateCategoryRow}>
           <Text style={styles.date}>{dateStr}</Text>
-          {receipt.category ? (
+          {receipt.tags && receipt.tags.length > 0 ? (
             <>
               <Text style={styles.dot}>·</Text>
-              <Text style={styles.category}>{receipt.category}</Text>
+              <Text style={styles.category}>
+                {receipt.tags.slice(0, 2).join(', ')}
+                {receipt.tags.length > 2 ? ` +${receipt.tags.length - 2}` : ''}
+              </Text>
             </>
           ) : null}
         </View>

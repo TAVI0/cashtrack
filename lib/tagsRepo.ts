@@ -1,0 +1,67 @@
+/**
+ * lib/tagsRepo.ts
+ * CRUD helpers for the `tags` table (introduced in migration v4).
+ */
+
+import 'react-native-get-random-values';
+import { v4 as uuidv4 } from 'uuid';
+import { getDb } from './db';
+
+export interface Tag {
+  id: string;
+  name: string;
+  color: string | null;
+  is_default: number;
+  sort_order: number;
+}
+
+/** All tags ordered by sort_order ASC, then name ASC. */
+export async function listTags(): Promise<Tag[]> {
+  const db = await getDb();
+  return db.getAllAsync<Tag>(
+    `SELECT * FROM tags ORDER BY sort_order ASC, name ASC`,
+    [],
+  );
+}
+
+/** Case-insensitive exact match. Returns null if not found. */
+export async function findTagByName(name: string): Promise<Tag | null> {
+  const db = await getDb();
+  return db.getFirstAsync<Tag>(
+    `SELECT * FROM tags WHERE LOWER(name) = LOWER(?) LIMIT 1`,
+    [name],
+  ) ?? null;
+}
+
+/** Creates a new tag. Throws if the name already exists (UNIQUE constraint). */
+export async function createTag(args: { name: string; color?: string }): Promise<Tag> {
+  const db = await getDb();
+  const id = uuidv4();
+  await db.runAsync(
+    `INSERT INTO tags (id, name, color, is_default, sort_order) VALUES (?, ?, ?, 0, 100)`,
+    [id, args.name.trim(), args.color ?? null],
+  );
+  const created = await findTagByName(args.name.trim());
+  if (!created) throw new Error('createTag: insert succeeded but row not found');
+  return created;
+}
+
+/** Partial update of name, color, or sort_order. */
+export async function updateTag(
+  id: string,
+  patch: Partial<Pick<Tag, 'name' | 'color' | 'sort_order'>>,
+): Promise<void> {
+  const db = await getDb();
+  const keys = Object.keys(patch) as Array<keyof typeof patch>;
+  if (keys.length === 0) return;
+  const sets = keys.map((k) => `${k} = ?`).join(', ');
+  const values = keys.map((k) => patch[k] ?? null) as (string | number | null)[];
+  values.push(id);
+  await db.runAsync(`UPDATE tags SET ${sets} WHERE id = ?`, values);
+}
+
+/** Deletes a tag by id. */
+export async function deleteTag(id: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(`DELETE FROM tags WHERE id = ?`, [id]);
+}

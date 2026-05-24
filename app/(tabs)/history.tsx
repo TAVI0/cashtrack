@@ -11,7 +11,7 @@ import {
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { colors } from '../../lib/theme';
-import { listReceipts, listPending } from '../../lib/receipts';
+import { listReceipts, listPending, listAllUsedTags } from '../../lib/receipts';
 import ReceiptCard from '../../components/ReceiptCard';
 import type { Receipt, Status } from '../../lib/types';
 
@@ -61,6 +61,8 @@ export default function HistoryScreen() {
   const [refreshing, setRefreshing] = useState(false);
   const [filter, setFilter] = useState<Filter>('all');
   const [dateFilter, setDateFilter] = useState<DateFilter>('all');
+  const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
+  const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -70,12 +72,14 @@ export default function HistoryScreen() {
     if (isRefresh) setRefreshing(true);
     else setLoading(true);
     try {
-      const [rows, pendings] = await Promise.all([
+      const [rows, pendings, usedTags] = await Promise.all([
         listReceipts({ limit: 200 }),
         listPending().catch(() => []),
+        listAllUsedTags().catch(() => [] as string[]),
       ]);
       setReceipts(rows);
       setPendingCount(pendings.length);
+      setAvailableTags(usedTags);
     } finally {
       if (isRefresh) setRefreshing(false);
       else setLoading(false);
@@ -99,7 +103,7 @@ export default function HistoryScreen() {
   }, [searchQuery]);
 
   const activeFilterCount =
-    (filter !== 'all' ? 1 : 0) + (dateFilter !== 'all' ? 1 : 0);
+    (filter !== 'all' ? 1 : 0) + (dateFilter !== 'all' ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0);
 
   const visible = receipts.filter((r) => {
     if (filter !== 'all' && r.status !== filter) return false;
@@ -107,13 +111,17 @@ export default function HistoryScreen() {
     if (range) {
       if (r.created_at < range.from || r.created_at >= range.to) return false;
     }
+    if (selectedTags.size > 0) {
+      const receiptTags = r.tags ?? [];
+      if (!receiptTags.some((t) => selectedTags.has(t))) return false;
+    }
     if (debouncedSearch.trim()) {
       const q = debouncedSearch.toLowerCase();
       const haystack = [
         r.recipient_name,
         r.issuer_name,
         r.description,
-        r.category,
+        ...(r.tags ?? []),
         r.amount !== null ? String(r.amount) : '',
       ]
         .filter(Boolean)
@@ -217,12 +225,47 @@ export default function HistoryScreen() {
             ))}
           </ScrollView>
 
+          {availableTags.length > 0 && (
+            <>
+              <Text style={styles.filtersGroupLabel}>Etiqueta</Text>
+              <ScrollView
+                horizontal
+                showsHorizontalScrollIndicator={false}
+                contentContainerStyle={styles.chipRow}
+              >
+                {availableTags.map((tag) => {
+                  const isActive = selectedTags.has(tag);
+                  return (
+                    <TouchableOpacity
+                      key={tag}
+                      style={[styles.chip, isActive && styles.chipActive]}
+                      onPress={() => {
+                        setSelectedTags((prev) => {
+                          const next = new Set(prev);
+                          if (next.has(tag)) next.delete(tag);
+                          else next.add(tag);
+                          return next;
+                        });
+                      }}
+                      activeOpacity={0.75}
+                    >
+                      <Text style={[styles.chipText, isActive && styles.chipTextActive]}>
+                        {tag}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })}
+              </ScrollView>
+            </>
+          )}
+
           {activeFilterCount > 0 && (
             <TouchableOpacity
               style={styles.clearFiltersBtn}
               onPress={() => {
                 setFilter('all');
                 setDateFilter('all');
+                setSelectedTags(new Set());
               }}
               activeOpacity={0.7}
             >

@@ -16,8 +16,9 @@ import { Picker } from '@react-native-picker/picker';
 import { useLocalSearchParams, useRouter } from 'expo-router';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
-import { listCategories, createCategory, type Category } from '../../lib/categoriesRepo';
 import { listLookups, type LookupValue } from '../../lib/lookups';
+import TagPicker from '../../components/TagPicker';
+import TypeToggle from '../../components/TypeToggle';
 import type { Receipt } from '../../lib/types';
 import { colors } from '../../lib/theme';
 import { formatSignedAmount } from '../../lib/format';
@@ -34,13 +35,11 @@ export default function ReceiptDetailScreen() {
   const [lightboxVisible, setLightboxVisible] = useState(false);
 
   // Lookup data
-  const [categories, setCategories] = useState<Category[]>([]);
   const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
-  const [paymentTypes, setPaymentTypes] = useState<LookupValue[]>([]);
   const [documentTypes, setDocumentTypes] = useState<LookupValue[]>([]);
 
-  // Category suggestion chip state
-  const [categorySuggestion, setCategorySuggestion] = useState<string | null>(null);
+  // Tag suggestion chip state (from ai_raw_response)
+  const [tagSuggestion, setTagSuggestion] = useState<string | null>(null);
 
   // Editable fields
   const [receiptDate, setReceiptDate] = useState('');
@@ -48,7 +47,7 @@ export default function ReceiptDetailScreen() {
   const [currency, setCurrency] = useState('ARS');
   const [issuerName, setIssuerName] = useState('');
   const [recipientName, setRecipientName] = useState('');
-  const [category, setCategory] = useState('');
+  const [tags, setTags] = useState<string[]>([]);
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentType, setPaymentType] = useState('');
   const [documentType, setDocumentType] = useState('');
@@ -59,15 +58,11 @@ export default function ReceiptDetailScreen() {
 
     Promise.all([
       getReceipt(id),
-      listCategories(),
       listLookups('payment_method'),
-      listLookups('payment_type'),
       listLookups('document_type'),
     ])
-      .then(([r, cats, pms, pts, dts]) => {
-        setCategories(cats);
+      .then(([r, pms, dts]) => {
         setPaymentMethods(pms);
-        setPaymentTypes(pts);
         setDocumentTypes(dts);
 
         if (!r) return;
@@ -77,24 +72,19 @@ export default function ReceiptDetailScreen() {
         setCurrency(r.currency ?? 'ARS');
         setIssuerName(r.issuer_name ?? '');
         setRecipientName(r.recipient_name ?? '');
-        setCategory(r.category ?? '');
+        setTags(r.tags ?? []);
         setPaymentMethod(r.payment_method ?? '');
         setPaymentType(r.payment_type ?? '');
         setDocumentType(r.document_type ?? '');
         setDescription(r.description ?? '');
 
-        // Feature 5: extract category_suggestion from ai_raw_response
-        if (!r.category && r.ai_raw_response) {
+        // Tag suggestion chip: show if category_suggestion isn't already in tags
+        if (r.ai_raw_response) {
           try {
             const parsed = JSON.parse(r.ai_raw_response) as { category_suggestion?: string | null };
             const suggestion = parsed.category_suggestion?.trim() ?? null;
-            if (suggestion) {
-              const exists = cats.some(
-                (c) => c.name.toLowerCase() === suggestion.toLowerCase(),
-              );
-              if (!exists) {
-                setCategorySuggestion(suggestion);
-              }
+            if (suggestion && !(r.tags ?? []).some((t) => t.toLowerCase() === suggestion.toLowerCase())) {
+              setTagSuggestion(suggestion);
             }
           } catch {
             // ignore malformed JSON
@@ -104,17 +94,12 @@ export default function ReceiptDetailScreen() {
       .finally(() => setLoading(false));
   }, [id]);
 
-  async function handleAddSuggestedCategory() {
-    if (!categorySuggestion) return;
-    try {
-      await createCategory({ name: categorySuggestion });
-      const updated = await listCategories();
-      setCategories(updated);
-      setCategory(categorySuggestion);
-      setCategorySuggestion(null);
-    } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+  function handleAddSuggestedTag() {
+    if (!tagSuggestion) return;
+    if (!tags.includes(tagSuggestion)) {
+      setTags([...tags, tagSuggestion]);
     }
+    setTagSuggestion(null);
   }
 
   async function handleSave() {
@@ -128,7 +113,7 @@ export default function ReceiptDetailScreen() {
         currency: currency || null,
         issuer_name: issuerName || null,
         recipient_name: recipientName || null,
-        category: category || null,
+        tags,
         payment_method: paymentMethod || null,
         payment_type: paymentType || null,
         document_type: documentType || null,
@@ -153,7 +138,7 @@ export default function ReceiptDetailScreen() {
         currency: currency || null,
         issuer_name: issuerName || null,
         recipient_name: recipientName || null,
-        category: category || null,
+        tags,
         payment_method: paymentMethod || null,
         payment_type: paymentType || null,
         document_type: documentType || null,
@@ -347,35 +332,25 @@ export default function ReceiptDetailScreen() {
           placeholderTextColor={colors.textMuted}
         />
 
-        <Text style={styles.label}>Categoría</Text>
+        <Text style={styles.label}>Etiquetas</Text>
 
-        {/* Feature 5: category suggestion chip */}
-        {categorySuggestion && (
+        {/* Tag suggestion chip from Claude */}
+        {tagSuggestion && (
           <TouchableOpacity
             style={styles.suggestionChip}
-            onPress={handleAddSuggestedCategory}
+            onPress={handleAddSuggestedTag}
             activeOpacity={0.75}
           >
             <Text style={styles.suggestionChipText}>
-              Claude sugirió: <Text style={styles.suggestionChipBold}>{categorySuggestion}</Text> — agregar como nueva categoría
+              Claude sugirió: <Text style={styles.suggestionChipBold}>{tagSuggestion}</Text> — agregar como etiqueta
             </Text>
           </TouchableOpacity>
         )}
 
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={category}
-            onValueChange={(v) => setCategory(v)}
-            style={styles.picker}
-            mode="dropdown"
-            dropdownIconColor={colors.text}
-          >
-            <Picker.Item label="Sin categoría" value="" />
-            {categories.map((cat) => (
-              <Picker.Item key={cat.id} label={cat.name} value={cat.name} />
-            ))}
-          </Picker>
-        </View>
+        <TagPicker selected={tags} onChange={setTags} />
+
+        <Text style={styles.label}>Tipo de operación</Text>
+        <TypeToggle value={paymentType} onChange={setPaymentType} />
 
         <Text style={styles.label}>Método de pago</Text>
         <View style={styles.pickerWrapper}>
@@ -389,22 +364,6 @@ export default function ReceiptDetailScreen() {
             <Picker.Item label="Sin especificar" value="" />
             {paymentMethods.map((m) => (
               <Picker.Item key={m.id} label={m.label} value={m.value} />
-            ))}
-          </Picker>
-        </View>
-
-        <Text style={styles.label}>Tipo de operación</Text>
-        <View style={styles.pickerWrapper}>
-          <Picker
-            selectedValue={paymentType}
-            onValueChange={(v) => setPaymentType(v)}
-            style={styles.picker}
-            mode="dropdown"
-            dropdownIconColor={colors.text}
-          >
-            <Picker.Item label="Sin especificar" value="" />
-            {paymentTypes.map((t) => (
-              <Picker.Item key={t.id} label={t.label} value={t.value} />
             ))}
           </Picker>
         </View>

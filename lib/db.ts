@@ -23,6 +23,23 @@ async function openAndMigrate(): Promise<SQLiteDatabase> {
   return db;
 }
 
+/**
+ * Detects the specific expo-sqlite error that happens when the JS-side
+ * reference to the database has been invalidated (Fast Refresh, module reload,
+ * native module restart). The message contains things like:
+ *   "cannot be cast to type class expo.modules.sqlite.NativeDatabase"
+ *   "doesn't contain valid id"
+ *   "SharedObject"
+ */
+function isStaleDbError(err: unknown): boolean {
+  const msg = err instanceof Error ? err.message : String(err);
+  return (
+    msg.includes('NativeDatabase') ||
+    msg.includes('SharedObject') ||
+    msg.includes("doesn't contain valid id")
+  );
+}
+
 export async function getDb(): Promise<SQLiteDatabase> {
   if (_dbPromise === null) {
     _dbPromise = openAndMigrate().catch((err) => {
@@ -30,7 +47,19 @@ export async function getDb(): Promise<SQLiteDatabase> {
       throw err;
     });
   }
-  return _dbPromise;
+  try {
+    const db = await _dbPromise;
+    // Cheap liveness check — if the native handle was invalidated by a
+    // module reload / Fast Refresh, this throws with a SharedObject error
+    // and we transparently reopen.
+    await db.getFirstAsync('SELECT 1');
+    return db;
+  } catch (err) {
+    if (!isStaleDbError(err)) throw err;
+    console.warn('[db] handle quedó inválido, reabriendo…');
+    _dbPromise = null;
+    return getDb();
+  }
 }
 
 /**

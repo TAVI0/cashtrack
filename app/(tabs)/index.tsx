@@ -31,7 +31,7 @@ export default function DashboardScreen() {
   const { hidden } = useHideAmounts();
   const [refreshing, setRefreshing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
-  const [capturePickedUri, setCapturePickedUri] = useState<string | null>(null);
+  const [capturePickedUris, setCapturePickedUris] = useState<string[] | null>(null);
 
   const loadData = useCallback(async () => {
     const [s, c] = await Promise.all([
@@ -67,7 +67,7 @@ export default function DashboardScreen() {
       return;
     }
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (!r.canceled) setCapturePickedUri(r.assets[0].uri);
+    if (!r.canceled) setCapturePickedUris([r.assets[0].uri]);
   }
 
   async function pickFromLibrary() {
@@ -77,8 +77,15 @@ export default function DashboardScreen() {
       Alert.alert('Permiso denegado', 'Para elegir imágenes necesitás autorizar el acceso a la galería.');
       return;
     }
-    const r = await ImagePicker.launchImageLibraryAsync({ mediaTypes: ['images'], quality: 0.8 });
-    if (!r.canceled) setCapturePickedUri(r.assets[0].uri);
+    const r = await ImagePicker.launchImageLibraryAsync({
+      mediaTypes: ['images'],
+      quality: 0.8,
+      allowsMultipleSelection: true,
+      selectionLimit: 10,
+    });
+    if (!r.canceled && r.assets.length > 0) {
+      setCapturePickedUris(r.assets.map((a) => a.uri));
+    }
   }
 
   function handleClearAll() {
@@ -161,10 +168,10 @@ export default function DashboardScreen() {
       )}
 
       <CaptureModal
-        visible={!!capturePickedUri}
-        pickedUri={capturePickedUri}
-        onClose={() => setCapturePickedUri(null)}
-        onSuccess={() => { setCapturePickedUri(null); loadData(); }}
+        visible={!!capturePickedUris && capturePickedUris.length > 0}
+        pickedUris={capturePickedUris}
+        onClose={() => setCapturePickedUris(null)}
+        onSuccess={() => { setCapturePickedUris(null); loadData(); }}
       />
 
       {/* Add sheet */}

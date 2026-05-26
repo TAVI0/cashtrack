@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   Modal,
   View,
@@ -22,7 +22,7 @@ import { schedulePendingReminderIfNeeded } from '../lib/notifications';
 
 interface Props {
   visible: boolean;
-  pickedUri: string | null;
+  pickedUris: string[] | null;
   onClose: () => void;
   onSuccess: () => void;
 }
@@ -35,27 +35,55 @@ async function persistImage(pickerUri: string, id: string): Promise<string> {
   return dest;
 }
 
-export default function CaptureModal({ visible, pickedUri, onClose, onSuccess }: Props) {
-  const [note, setNote] = useState('');
+interface ProcessOutcome {
+  uri: string;
+  ok: boolean;
+  status?: 'pending' | 'confirmed' | 'ignored';
+  error?: string;
+}
+
+export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }: Props) {
+  const uris = pickedUris ?? [];
+  const total = uris.length;
+
+  const [notes, setNotes] = useState<string[]>([]);
+  const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(false);
+  const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
 
-  async function handleProcess() {
-    if (!pickedUri) return;
+  // Cuando cambian las URIs (modal recién abierto), reseteamos estado.
+  useEffect(() => {
+    if (uris.length > 0) {
+      setNotes(new Array(uris.length).fill(''));
+      setCurrentIndex(0);
+      setProgress(null);
+    }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [pickedUris]);
 
-    const manipulated = await ImageManipulator.manipulateAsync(
-      pickedUri,
-      [{ resize: { width: 1024 } }],
-      {
-        compress: 0.7,
-        format: ImageManipulator.SaveFormat.JPEG,
-        base64: true,
-      },
-    );
+  function updateNoteAt(idx: number, value: string) {
+    setNotes((prev) => {
+      const next = [...prev];
+      next[idx] = value;
+      return next;
+    });
+  }
 
-    const imageBase64 = manipulated.base64!;
+  function goPrev() {
+    if (currentIndex > 0) setCurrentIndex(currentIndex - 1);
+  }
+  function goNext() {
+    if (currentIndex < total - 1) setCurrentIndex(currentIndex + 1);
+  }
 
-    setLoading(true);
+  async function processOne(uri: string, note: string): Promise<ProcessOutcome> {
     try {
+      const manipulated = await ImageManipulator.manipulateAsync(
+        uri,
+        [{ resize: { width: 1024 } }],
+        { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true },
+      );
+      const imageBase64 = manipulated.base64!;
       const extracted = await extractReceipt({ imageBase64, mediaType: 'image/jpeg' });
 
       const duplicate = await findRecentDuplicate({
@@ -67,73 +95,139 @@ export default function CaptureModal({ visible, pickedUri, onClose, onSuccess }:
 
       if (duplicate) {
         const dupDate = duplicate.created_at.slice(0, 10).split('-').reverse().join('/');
-        await new Promise<void>((resolve, reject) => {
+        const shouldContinue = await new Promise<boolean>((resolve) => {
           Alert.alert(
             'Posible duplicado',
             `Este comprobante parece igual a uno cargado el ${dupDate}. ¿Cargar igual?`,
             [
-              { text: 'Cancelar', style: 'cancel', onPress: () => reject(new Error('cancelled')) },
-              { text: 'Cargar igual', onPress: () => resolve() },
+              { text: 'Saltar', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Cargar igual', onPress: () => resolve(true) },
             ],
           );
         });
+        if (!shouldContinue) return { uri, ok: false, error: 'duplicado_saltado' };
       }
 
       const fileId = uuidv4();
-      const persistedUri = await persistImage(pickedUri, fileId);
+      const persistedUri = await persistImage(uri, fileId);
 
       const { status } = await insertReceipt(extracted, {
         imageUri: persistedUri,
         description: note.trim() || undefined,
       });
-      schedulePendingReminderIfNeeded().catch(() => null);
-
-      const mensaje =
-        status === 'confirmed'
-          ? 'Comprobante guardado y confirmado automáticamente.'
-          : 'Comprobante guardado. Necesita revisión manual.';
-
-      Alert.alert('Listo', mensaje);
-      setNote('');
-      onSuccess();
+      return { uri, ok: true, status };
     } catch (err) {
-      if ((err as Error).message !== 'cancelled') {
-        Alert.alert('Error', (err as Error).message);
-      }
-    } finally {
-      setLoading(false);
+      return { uri, ok: false, error: (err as Error).message };
     }
   }
 
+  async function handleProcessAll() {
+    if (uris.length === 0) return;
+    setLoading(true);
+    setProgress({ done: 0, total: uris.length });
+    const outcomes: ProcessOutcome[] = [];
+
+    for (let i = 0; i < uris.length; i++) {
+      const outcome = await processOne(uris[i], notes[i] ?? '');
+      outcomes.push(outcome);
+      setProgress({ done: i + 1, total: uris.length });
+    }
+
+    schedulePendingReminderIfNeeded().catch(() => null);
+
+    const okCount = outcomes.filter((o) => o.ok).length;
+    const failCount = outcomes.length - okCount;
+    const confirmedCount = outcomes.filter((o) => o.status === 'confirmed').length;
+    const pendingCount = outcomes.filter((o) => o.status === 'pending').length;
+
+    let summary: string;
+    if (uris.length === 1) {
+      const o = outcomes[0];
+      if (o.ok) {
+        summary =
+          o.status === 'confirmed'
+            ? 'Comprobante guardado y confirmado automáticamente.'
+            : 'Comprobante guardado. Necesita revisión manual.';
+      } else {
+        summary = `No se pudo procesar: ${o.error}`;
+      }
+    } else {
+      const lines = [
+        `Procesados ${okCount} de ${uris.length}.`,
+        `${confirmedCount} confirmados, ${pendingCount} pendientes.`,
+      ];
+      if (failCount > 0) lines.push(`${failCount} con error.`);
+      summary = lines.join('\n');
+    }
+
+    setLoading(false);
+    setProgress(null);
+    Alert.alert(uris.length === 1 ? 'Listo' : 'Procesamiento finalizado', summary);
+    setNotes([]);
+    setCurrentIndex(0);
+    onSuccess();
+  }
+
   function handleDiscard() {
-    setNote('');
+    setNotes([]);
+    setCurrentIndex(0);
+    setProgress(null);
     onClose();
   }
+
+  const currentUri = uris[currentIndex] ?? null;
+  const showNav = total > 1;
 
   return (
     <Modal
       visible={visible}
       transparent
       animationType="slide"
-      onRequestClose={handleDiscard}
+      onRequestClose={loading ? () => null : handleDiscard}
     >
       <View style={styles.backdrop}>
         <View style={styles.sheet}>
-          <Text style={styles.title}>Vista previa</Text>
+          <Text style={styles.title}>
+            {showNav ? `Comprobante ${currentIndex + 1} de ${total}` : 'Vista previa'}
+          </Text>
 
-          {pickedUri && (
-            <Image
-              source={{ uri: pickedUri }}
-              style={styles.preview}
-              resizeMode="contain"
-            />
-          )}
+          <View style={styles.previewRow}>
+            {showNav && (
+              <TouchableOpacity
+                style={[styles.navBtn, currentIndex === 0 && styles.navBtnDisabled]}
+                onPress={goPrev}
+                disabled={currentIndex === 0 || loading}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.navBtnText}>‹</Text>
+              </TouchableOpacity>
+            )}
+
+            {currentUri && (
+              <Image
+                source={{ uri: currentUri }}
+                style={styles.preview}
+                resizeMode="contain"
+              />
+            )}
+
+            {showNav && (
+              <TouchableOpacity
+                style={[styles.navBtn, currentIndex === total - 1 && styles.navBtnDisabled]}
+                onPress={goNext}
+                disabled={currentIndex === total - 1 || loading}
+                activeOpacity={0.7}
+              >
+                <Text style={styles.navBtnText}>›</Text>
+              </TouchableOpacity>
+            )}
+          </View>
 
           <Text style={styles.noteLabel}>Nota</Text>
           <TextInput
             style={styles.noteInput}
-            value={note}
-            onChangeText={setNote}
+            value={notes[currentIndex] ?? ''}
+            onChangeText={(v) => updateNoteAt(currentIndex, v)}
             placeholder="Notas opcionales…"
             placeholderTextColor={colors.textMuted}
             multiline
@@ -145,17 +239,23 @@ export default function CaptureModal({ visible, pickedUri, onClose, onSuccess }:
           {loading ? (
             <View style={styles.loadingRow}>
               <ActivityIndicator size="large" color={colors.accent} />
-              <Text style={styles.loadingText}>Analizando comprobante…</Text>
+              <Text style={styles.loadingText}>
+                {progress
+                  ? `Procesando ${progress.done + 1} de ${progress.total}…`
+                  : 'Analizando comprobante…'}
+              </Text>
             </View>
           ) : null}
 
           <TouchableOpacity
             style={[styles.btnProcess, loading && styles.btnDisabled]}
-            onPress={handleProcess}
+            onPress={handleProcessAll}
             disabled={loading}
             activeOpacity={0.75}
           >
-            <Text style={styles.btnProcessText}>Procesar comprobante</Text>
+            <Text style={styles.btnProcessText}>
+              {total > 1 ? `Procesar ${total} comprobantes` : 'Procesar comprobante'}
+            </Text>
           </TouchableOpacity>
 
           <TouchableOpacity
@@ -197,13 +297,37 @@ const styles = StyleSheet.create({
     textAlign: 'center',
     marginBottom: 4,
   },
+  previewRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
   preview: {
-    width: '100%',
+    flex: 1,
     height: 200,
     borderRadius: 8,
     backgroundColor: colors.bg,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  navBtn: {
+    width: 40,
+    height: 64,
+    borderRadius: 8,
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navBtnDisabled: {
+    opacity: 0.3,
+  },
+  navBtnText: {
+    color: colors.text,
+    fontSize: 24,
+    fontWeight: '700',
+    lineHeight: 28,
   },
   noteLabel: {
     fontSize: 13,

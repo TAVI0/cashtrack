@@ -46,6 +46,18 @@ export async function createTag(args: { name: string; color?: string }): Promise
   return created;
 }
 
+/**
+ * Returns the existing tag (case-insensitive) or creates it if missing.
+ * Useful para sumar a la lista global cuando el usuario acepta una sugerencia
+ * o cuando el flujo de captura matchea texto libre.
+ */
+export async function findOrCreateTag(name: string): Promise<Tag> {
+  const trimmed = name.trim();
+  const existing = await findTagByName(trimmed);
+  if (existing) return existing;
+  return createTag({ name: trimmed });
+}
+
 /** Partial update of name, color, or sort_order. */
 export async function updateTag(
   id: string,

@@ -17,6 +17,7 @@ import { useLocalSearchParams, useRouter } from 'expo-router';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listLookups, type LookupValue } from '../../lib/lookups';
+import { findOrCreateTag } from '../../lib/tagsRepo';
 import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
 import type { Receipt } from '../../lib/types';
@@ -121,12 +122,19 @@ export default function ReceiptDetailScreen() {
       .finally(() => setLoading(false));
   }, [id]);
 
-  function handleAddSuggestedTag() {
+  async function handleAddSuggestedTag() {
     if (!tagSuggestion) return;
-    if (!tags.includes(tagSuggestion)) {
-      setTags([...tags, tagSuggestion]);
+    try {
+      // Crea la tag en la lista global si todavía no existe (case-insensitive).
+      const tag = await findOrCreateTag(tagSuggestion);
+      if (!tags.some((t) => t.toLowerCase() === tag.name.toLowerCase())) {
+        setTags([...tags, tag.name]);
+      }
+    } catch (err) {
+      console.warn('[detail] no se pudo crear la tag sugerida', err);
+    } finally {
+      setTagSuggestion(null);
     }
-    setTagSuggestion(null);
   }
 
   async function handleSave() {

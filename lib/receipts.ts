@@ -61,6 +61,21 @@ export async function insertReceipt(
     ...(extracted.tags_suggestion ?? []),
   ].map((s) => s.trim()).filter(Boolean);
 
+  // También miramos la nota del usuario (opts.description): cada palabra y la
+  // frase completa pueden matchear una tag. Esto permite que escribir
+  // "Transporte" como nota al capturar el comprobante sume la tag Transporte
+  // automáticamente.
+  if (opts.description) {
+    const note = opts.description.trim();
+    if (note) {
+      rawCandidates.push(note);
+      for (const word of note.split(/[\s,;.\-/|]+/)) {
+        const w = word.trim();
+        if (w.length > 1) rawCandidates.push(w);
+      }
+    }
+  }
+
   const matchedTagNames: string[] = [];
   for (const candidate of rawCandidates) {
     const tag = await findTagByName(candidate);

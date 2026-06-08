@@ -210,7 +210,6 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.text,
     marginBottom: 24,
-    marginTop: 8,
   },
   sectionTitle: {
     fontSize: 14,

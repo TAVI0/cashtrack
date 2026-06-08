@@ -15,8 +15,11 @@ type SQLiteDatabase = SQLite.SQLiteDatabase;
 // before migrations finish).
 let _dbPromise: Promise<SQLiteDatabase> | null = null;
 
+/** Nombre del archivo SQLite. Vive en `${documentDirectory}SQLite/${DB_NAME}`. */
+export const DB_NAME = 'cashtrack.db';
+
 async function openAndMigrate(): Promise<SQLiteDatabase> {
-  const db = await SQLite.openDatabaseAsync('cashtrack.db');
+  const db = await SQLite.openDatabaseAsync(DB_NAME);
   await db.execAsync('PRAGMA journal_mode = WAL;');
   await db.execAsync('PRAGMA foreign_keys = ON;');
   await runMigrations(db);
@@ -67,6 +70,23 @@ export async function getDb(): Promise<SQLiteDatabase> {
  */
 export async function initDb(): Promise<void> {
   await getDb();
+}
+
+/**
+ * Cierra el handle nativo y resetea el singleton. Necesario antes de
+ * reemplazar el archivo de la base en disco (import). El próximo `getDb()`
+ * reabre desde cero y vuelve a correr la escalera de migraciones.
+ */
+export async function closeDb(): Promise<void> {
+  if (_dbPromise === null) return;
+  try {
+    const db = await _dbPromise;
+    await db.closeAsync();
+  } catch {
+    // El handle ya podía estar inválido — no importa, igual lo descartamos.
+  } finally {
+    _dbPromise = null;
+  }
 }
 
 // ---------------------------------------------------------------------------

@@ -9,11 +9,13 @@ import {
   Modal,
   StyleSheet,
   Switch,
+  ActivityIndicator,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
 import { useHideAmounts } from '../../lib/hideAmounts';
+import { importDatabase } from '../../lib/importDb';
 import { Ionicons } from '@expo/vector-icons';
 import {
   listTags,
@@ -423,16 +425,60 @@ function PrivacySection() {
 
 function DataSection() {
   const router = useRouter();
+  const [importing, setImporting] = useState(false);
+
+  function handleImport() {
+    Alert.alert(
+      'Importar base de datos',
+      'Esto va a REEMPLAZAR todos los datos actuales por los del archivo que elijas. Se hace un backup automático por si algo falla, pero la acción no se puede deshacer manualmente. ¿Continuar?',
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Elegir archivo',
+          style: 'destructive',
+          onPress: async () => {
+            setImporting(true);
+            try {
+              const res = await importDatabase();
+              if (res.status === 'canceled') return;
+              Alert.alert(
+                'Base importada',
+                'Los datos se cargaron correctamente. Si alguna pantalla no se actualiza, reiniciá la app.',
+              );
+            } catch (err) {
+              Alert.alert('Error al importar', (err as Error).message);
+            } finally {
+              setImporting(false);
+            }
+          },
+        },
+      ],
+    );
+  }
+
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Datos</Text>
       <TouchableOpacity
-        style={[styles.row, { borderBottomWidth: 0 }]}
+        style={styles.row}
         onPress={() => router.push('/export')}
         activeOpacity={0.7}
       >
         <Text style={[styles.rowText, { flex: 1 }]}>⤓  Exportar CSV</Text>
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+      </TouchableOpacity>
+      <TouchableOpacity
+        style={[styles.row, { borderBottomWidth: 0 }]}
+        onPress={handleImport}
+        activeOpacity={0.7}
+        disabled={importing}
+      >
+        <Text style={[styles.rowText, { flex: 1 }]}>⤒  Importar base de datos</Text>
+        {importing ? (
+          <ActivityIndicator size="small" color={colors.textMuted} />
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        )}
       </TouchableOpacity>
     </View>
   );

@@ -1,4 +1,4 @@
-# Comprobantes App — Base de proyecto
+# CashTrack — Base de proyecto (app de comprobantes)
 
 > Documento de referencia para desarrollo y para contexto de IA.
 > Actualizar cada vez que cambie una decisión de arquitectura.
@@ -67,23 +67,23 @@ CREATE TABLE receipts (
   amount_usd          REAL,                     -- Equivalente en USD si aplica
   exchange_rate       REAL,                     -- Tipo de cambio usado
 
-  -- Emisor (quien emite el comprobante)
-  issuer_name         TEXT,                     -- Nombre o razón social
-  issuer_cuit         TEXT,                     -- CUIT/CUIL si figura
-  issuer_type         TEXT,                     -- 'empresa' | 'particular' | 'banco' | 'billetera'
-  issuer_platform     TEXT,                     -- 'mercadopago' | 'naranja' | 'brubank' | 'hsbc' | etc.
-  issuer_address      TEXT,                     -- Dirección si figura
-  issuer_phone        TEXT,
-  issuer_email        TEXT,
+  -- Contraparte: la otra parte de la transacción (el usuario de la app es
+  -- siempre una de las dos puntas). En ingresos/devoluciones es quien envió
+  -- la plata; en egresos/ajustes es quien la recibió.
+  counterparty_name    TEXT,                    -- Nombre o razón social
+  counterparty_cuit    TEXT,                    -- CUIT/CUIL/DNI si figura
+  counterparty_type    TEXT,                    -- 'persona' | 'empresa' | 'gobierno' | 'otro'
+  counterparty_alias   TEXT,                    -- Alias CBU/CVU si figura
+  counterparty_cbu     TEXT,                    -- CBU o CVU
+  counterparty_bank    TEXT,                    -- Banco destino u origen
+  counterparty_account TEXT,                    -- Número de cuenta si figura
+  counterparty_address TEXT,                    -- Dirección si figura
+  counterparty_phone   TEXT,
+  counterparty_email   TEXT,
 
-  -- Receptor / destinatario de la transferencia o pago
-  recipient_name      TEXT,                     -- A quién se le transfirió o pagó
-  recipient_cuit      TEXT,                     -- CUIT/CUIL/DNI si figura
-  recipient_alias     TEXT,                     -- Alias CBU/CVU (ej: MARTA.PEREZ.MP)
-  recipient_cbu       TEXT,                     -- CBU o CVU
-  recipient_bank      TEXT,                     -- Banco destino
-  recipient_account   TEXT,                     -- Número de cuenta si figura
-  recipient_type      TEXT,                     -- 'empresa' | 'particular' | 'banco'
+  -- Plataforma / rail por donde viaja la plata. NUNCA es la contraparte:
+  -- MercadoPago, MODO, Galicia, Brubank, etc. son el medio, no la otra punta.
+  payment_platform     TEXT,                    -- 'mercadopago' | 'modo' | 'galicia' | 'naranja' | 'brubank' | etc.
 
   -- Identificación del comprobante
   receipt_number      TEXT,                     -- Número de comprobante / transacción
@@ -202,21 +202,18 @@ El JSON debe seguir exactamente esta estructura (usá null para campos no encont
   "amount_usd": número o null,
   "exchange_rate": número o null,
 
-  "issuer_name": "string o null",
-  "issuer_cuit": "string o null",
-  "issuer_type": "empresa|particular|banco|billetera o null",
-  "issuer_platform": "mercadopago|naranja|brubank|hsbc|bbva|galicia|santander|uala|modo|otro o null",
-  "issuer_address": "string o null",
-  "issuer_phone": "string o null",
-  "issuer_email": "string o null",
+  "counterparty_name": "string o null",
+  "counterparty_cuit": "string o null",
+  "counterparty_type": "persona|empresa|gobierno|otro o null",
+  "counterparty_alias": "string o null",
+  "counterparty_cbu": "string o null",
+  "counterparty_bank": "string o null",
+  "counterparty_account": "string o null",
+  "counterparty_address": "string o null",
+  "counterparty_phone": "string o null",
+  "counterparty_email": "string o null",
 
-  "recipient_name": "string o null",
-  "recipient_cuit": "string o null",
-  "recipient_alias": "string o null",
-  "recipient_cbu": "string o null",
-  "recipient_bank": "string o null",
-  "recipient_account": "string o null",
-  "recipient_type": "empresa|particular|banco o null",
+  "payment_platform": "mercadopago|naranja|brubank|hsbc|bbva|galicia|santander|uala|modo|otro o null",
 
   "receipt_number": "string o null",
   "reference_code": "string o null",

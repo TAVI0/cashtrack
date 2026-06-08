@@ -18,8 +18,8 @@ const CSV_COLUMNS: Array<keyof Receipt> = [
   'payment_method',
   'document_type',
   'category',
-  'issuer_name',
-  'recipient_name',
+  'counterparty_name',
+  'payment_platform',
   'description',
   'status',
 ];
@@ -60,7 +60,7 @@ export async function shareReceiptsCsv(opts: {
 }): Promise<void> {
   const csv = await buildReceiptsCsv(opts);
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const path = `${FileSystem.documentDirectory}comprob-export-${timestamp}.csv`;
+  const path = `${FileSystem.documentDirectory}cashtrack-export-${timestamp}.csv`;
   await FileSystem.writeAsStringAsync(path, csv, { encoding: FileSystem.EncodingType.UTF8 });
 
   const available = await Sharing.isAvailableAsync();

@@ -3,6 +3,7 @@ import type { Receipt, Status } from '../lib/types';
 import { colors } from '../lib/theme';
 import { formatSignedAmount } from '../lib/format';
 import { useHideAmounts } from '../lib/hideAmounts';
+import { useAliasResolver } from '../lib/useAliasResolver';
 
 interface Props {
   receipt: Receipt;
@@ -24,12 +25,15 @@ const STATUS_COLOR: Record<Status, { bg: string; text: string }> = {
 
 export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
   const { hidden } = useHideAmounts();
+  const resolveAlias = useAliasResolver();
 
-  // El usuario siempre es el pagador → mostramos al destinatario como titular
-  // del comprobante. Si no hay destinatario (raro), caemos al emisor.
-  const name =
-    receipt.recipient_name ?? receipt.issuer_name ?? 'Sin destinatario';
+  const rawName = receipt.counterparty_name ?? 'Sin nombre';
+  const aliasMatch = resolveAlias(receipt.counterparty_name);
+  const displayName = aliasMatch ?? rawName;
+  const originalName = aliasMatch ? rawName : null;
   const dateStr = receipt.receipt_date ?? receipt.created_at.slice(0, 10);
+  const timeStr = receipt.receipt_time ?? null;
+  const dateTimeStr = timeStr ? `${dateStr} · ${timeStr}` : dateStr;
   const { text: amountText, color: amountColor } = formatSignedAmount(receipt);
 
   // Subtitle: prefer passed subtitle, fallback to description (truncated)
@@ -47,7 +51,7 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
     <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
       <View style={styles.row}>
         <View style={styles.dateCategoryRow}>
-          <Text style={styles.date}>{dateStr}</Text>
+          <Text style={styles.date}>{dateTimeStr}</Text>
           {receipt.tags && receipt.tags.length > 0 ? (
             <>
               <Text style={styles.dot}>·</Text>
@@ -58,16 +62,25 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
             </>
           ) : null}
         </View>
-        <View style={[styles.badge, { backgroundColor: statusColors.bg }]}>
-          <Text style={[styles.badgeText, { color: statusColors.text }]}>
-            {STATUS_LABEL[receipt.status]}
-          </Text>
-        </View>
+        {receipt.status === 'pending' ? (
+          <View style={[styles.badge, { backgroundColor: statusColors.bg }]}>
+            <Text style={[styles.badgeText, { color: statusColors.text }]}>
+              {STATUS_LABEL[receipt.status]}
+            </Text>
+          </View>
+        ) : null}
       </View>
 
-      <Text style={styles.name} numberOfLines={1}>
-        {name}
-      </Text>
+      <View style={styles.nameRow}>
+        <Text style={styles.name} numberOfLines={1}>
+          {displayName}
+        </Text>
+        {originalName ? (
+          <Text style={styles.originalName} numberOfLines={1}>
+            {originalName}
+          </Text>
+        ) : null}
+      </View>
 
       <Text style={[styles.amount, { color: amountColor }]}>
         {hidden ? '••••••' : amountText}
@@ -120,10 +133,22 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'baseline',
+    gap: 8,
+  },
   name: {
     fontSize: 16,
     fontWeight: '600',
     color: colors.text,
+    flexShrink: 0,
+  },
+  originalName: {
+    flex: 1,
+    fontSize: 11,
+    color: colors.textMuted,
+    textAlign: 'right',
   },
   amount: {
     fontSize: 15,

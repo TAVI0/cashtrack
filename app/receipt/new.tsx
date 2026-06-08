@@ -24,8 +24,8 @@ export default function NewReceiptScreen() {
   const [receiptDate, setReceiptDate] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('ARS');
-  const [issuerName, setIssuerName] = useState('');
-  const [recipientName, setRecipientName] = useState('');
+  const [counterpartyName, setCounterpartyName] = useState('');
+  const [paymentPlatform, setPaymentPlatform] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [paymentType, setPaymentType] = useState('egreso');
   const [description, setDescription] = useState('');
@@ -38,8 +38,8 @@ export default function NewReceiptScreen() {
         receipt_date: receiptDate || null,
         amount: parsedAmount !== null && !isNaN(parsedAmount) ? parsedAmount : null,
         currency: currency || 'ARS',
-        issuer_name: issuerName || null,
-        recipient_name: recipientName || null,
+        counterparty_name: counterpartyName || null,
+        payment_platform: paymentPlatform || null,
         tags,
         payment_type: paymentType || null,
         description: description || null,
@@ -95,22 +95,27 @@ export default function NewReceiptScreen() {
         autoCapitalize="characters"
       />
 
-      <Text style={styles.label}>Emisor</Text>
+      <Text style={styles.label}>Contraparte</Text>
       <TextInput
         style={styles.input}
-        value={issuerName}
-        onChangeText={setIssuerName}
-        placeholder="Nombre del emisor"
+        value={counterpartyName}
+        onChangeText={setCounterpartyName}
+        placeholder={
+          paymentType === 'ingreso' || paymentType === 'devolucion'
+            ? 'Quién te mandó la plata'
+            : 'A quién le pagaste'
+        }
         placeholderTextColor={colors.textMuted}
       />
 
-      <Text style={styles.label}>Destinatario</Text>
+      <Text style={styles.label}>Plataforma / billetera</Text>
       <TextInput
         style={styles.input}
-        value={recipientName}
-        onChangeText={setRecipientName}
-        placeholder="Nombre del destinatario"
+        value={paymentPlatform}
+        onChangeText={setPaymentPlatform}
+        placeholder="mercadopago, modo, galicia…"
         placeholderTextColor={colors.textMuted}
+        autoCapitalize="none"
       />
 
       <Text style={styles.label}>Descripción</Text>

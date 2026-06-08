@@ -1,18 +1,18 @@
 {
   "expo": {
-    "name": "Comprob",
-    "slug": "comprob",
-    "scheme": "comprob",
+    "name": "CashTrack",
+    "slug": "cashtrack",
+    "scheme": "cashtrack",
     "version": "0.1.0",
     "orientation": "portrait",
     "icon": "./assets/icon.png",
     "userInterfaceStyle": "dark",
     "ios": {
       "supportsTablet": true,
-      "bundleIdentifier": "com.tavio.comprob"
+      "bundleIdentifier": "com.tavio.cashtrack"
     },
     "android": {
-      "package": "com.tavio.comprob",
+      "package": "com.tavio.cashtrack",
       "versionCode": 1,
       "adaptiveIcon": {
         "backgroundColor": "#0b0f17",
@@ -22,6 +22,14 @@
       },
       "predictiveBackGestureEnabled": false,
       "permissions": [
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
+        "CAMERA",
+        "READ_MEDIA_IMAGES",
+        "READ_EXTERNAL_STORAGE",
+        "WRITE_EXTERNAL_STORAGE",
         "CAMERA",
         "READ_MEDIA_IMAGES",
         "READ_EXTERNAL_STORAGE",
@@ -48,7 +56,7 @@
     "extra": {
       "router": {},
       "eas": {
-        "projectId": "ef9e436d-59f2-44a4-97d8-9cf352956f17"
+        "projectId": "783505e2-1c3d-4a52-9902-73bb05f84d87"
       }
     },
     "owner": "mtavio",
@@ -56,7 +64,7 @@
       "policy": "appVersion"
     },
     "updates": {
-      "url": "https://u.expo.dev/ef9e436d-59f2-44a4-97d8-9cf352956f17"
+      "url": "https://u.expo.dev/783505e2-1c3d-4a52-9902-73bb05f84d87"
     }
   }
 }

@@ -14,6 +14,30 @@ export const EXTRACTION_PROMPT = `Sos un asistente especializado en extraer info
 Analizá el siguiente comprobante y extraé TODA la información disponible.
 Respondé ÚNICAMENTE con un objeto JSON válido, sin explicaciones ni markdown.
 
+CONTEXTO — PERSPECTIVA DEL USUARIO:
+
+El usuario de la app es el dueño del comprobante: es UNA de las dos partes de la transacción.
+Hay una sola "contraparte" (counterparty) — la OTRA parte:
+- En un INGRESO o DEVOLUCIÓN: counterparty = quien le envió la plata al usuario.
+- En un EGRESO o AJUSTE: counterparty = quien recibió la plata del usuario (el comercio, el proveedor, la persona, etc.).
+
+REGLA CRÍTICA — PLATAFORMA vs CONTRAPARTE:
+
+NUNCA pongas la billetera, banco o red de pago como counterparty.
+MercadoPago, MODO, Naranja X, Brubank, Ualá, BBVA, Galicia, Santander, HSBC, etc. NO son la contraparte — son el RAIL por el que viaja la plata.
+Esa información va en "payment_platform".
+
+Ejemplos:
+- Recibís $50.000 desde MercadoPago, enviados por "Juan Pérez":
+  → counterparty_name = "Juan Pérez", payment_platform = "mercadopago"
+- Pagás $3.000 en un kiosco con MODO QR:
+  → counterparty_name = "Kiosco San Martín" (o lo que aparezca), payment_platform = "modo"
+- Recibís sueldo de "Empresa S.A." vía transferencia Galicia:
+  → counterparty_name = "Empresa S.A.", payment_platform = "galicia"
+
+Si el comprobante SÓLO muestra la plataforma y no a la otra persona/comercio (caso raro),
+dejá counterparty_name = null y poné needs_review: true.
+
 REGLA CRÍTICA — FORMATO DE NÚMEROS ARGENTINOS (leer dos veces):
 
 Los comprobantes argentinos usan formato europeo, OPUESTO al inglés/US:
@@ -35,7 +59,7 @@ Convertí SIEMPRE a formato JSON estándar (punto como decimal, sin separador de
   $1.500                         →  1500
 
 PROHIBIDO:
-- Devolver 269.58 cuando viste "$269.575,38" (¡eso sería ducientos sesenta y nueve, no doscientos sesenta y nueve mil!).
+- Devolver 269.58 cuando viste "$269.575,38" (¡eso sería doscientos sesenta y nueve, no doscientos sesenta y nueve mil!).
 - Redondear a 2 decimales si los centavos están explícitos.
 - Tratar el punto como decimal en pesos argentinos.
 
@@ -51,21 +75,18 @@ El JSON debe seguir exactamente esta estructura (usá null para campos no encont
   "amount_usd": número o null,
   "exchange_rate": número o null,
 
-  "issuer_name": "string o null",
-  "issuer_cuit": "string o null",
-  "issuer_type": "empresa|particular|banco|billetera o null",
-  "issuer_platform": "mercadopago|naranja|brubank|hsbc|bbva|galicia|santander|uala|modo|otro o null",
-  "issuer_address": "string o null",
-  "issuer_phone": "string o null",
-  "issuer_email": "string o null",
+  "counterparty_name": "string o null",
+  "counterparty_cuit": "string o null",
+  "counterparty_type": "persona|empresa|gobierno|otro o null",
+  "counterparty_alias": "string o null",
+  "counterparty_cbu": "string o null",
+  "counterparty_bank": "string o null",
+  "counterparty_account": "string o null",
+  "counterparty_address": "string o null",
+  "counterparty_phone": "string o null",
+  "counterparty_email": "string o null",
 
-  "recipient_name": "string o null",
-  "recipient_cuit": "string o null",
-  "recipient_alias": "string o null",
-  "recipient_cbu": "string o null",
-  "recipient_bank": "string o null",
-  "recipient_account": "string o null",
-  "recipient_type": "empresa|particular|banco o null",
+  "payment_platform": "mercadopago|naranja|brubank|hsbc|bbva|galicia|santander|uala|modo|otro o null",
 
   "receipt_number": "string o null",
   "reference_code": "string o null",
@@ -195,8 +216,8 @@ export function parseExtractionResponse(text: string): ExtractedReceipt {
       amount_usd_normalized: obj.amount_usd,
       currency: obj.currency ?? null,
       receipt_date: obj.receipt_date ?? null,
-      issuer_name: obj.issuer_name ?? null,
-      recipient_name: obj.recipient_name ?? null,
+      counterparty_name: obj.counterparty_name ?? null,
+      payment_platform: obj.payment_platform ?? null,
       category_suggestion: obj.category_suggestion ?? null,
       tags_suggestion: obj.tags_suggestion ?? null,
       payment_type: obj.payment_type ?? null,

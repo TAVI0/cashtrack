@@ -54,7 +54,7 @@ Layout de carpetas objetivo (Expo Router):
 El schema de `receipts` (§4) es la fuente de verdad y está diseñado deliberadamente ancho. Al extenderlo:
 
 - **El contexto argentino es estructural**: CUIT/CUIL, CBU/CVU, alias, ARS y plataformas (MercadoPago, Naranja X, Brubank, Ualá, MODO, etc.) son ciudadanos de primera. No generalizarlos.
-- **Issuer y Recipient son distintos** — ambos tienen campos paralelos. Una transferencia tiene los dos; un ticket suele tener sólo issuer.
+- **Counterparty es UNA sola contraparte** — el usuario de la app es siempre una de las dos puntas, y `counterparty_*` representa la otra (quien envió la plata en un ingreso, quien la recibió en un egreso). `payment_platform` es el rail (MercadoPago, MODO, Galicia…) — NUNCA va en counterparty.
 - `status`: `pending | confirmed | ignored`. `needs_review` (int 0/1) es independiente y alimenta la cola `pending_reviews`.
 - `payment_type`: `ingreso | egreso | devolucion | ajuste`. `document_type` y `payment_method` también son enums cerrados — ver §4 para los valores válidos.
 - `tags` es un array JSON guardado como TEXT; `extra_data` es JSON libre en TEXT para lo que no encaje en una columna. Preferir agregar una columna real cuando un dato aparezca repetido en `extra_data`.

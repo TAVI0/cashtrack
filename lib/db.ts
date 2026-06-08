@@ -16,7 +16,7 @@ type SQLiteDatabase = SQLite.SQLiteDatabase;
 let _dbPromise: Promise<SQLiteDatabase> | null = null;
 
 async function openAndMigrate(): Promise<SQLiteDatabase> {
-  const db = await SQLite.openDatabaseAsync('comprob.db');
+  const db = await SQLite.openDatabaseAsync('cashtrack.db');
   await db.execAsync('PRAGMA journal_mode = WAL;');
   await db.execAsync('PRAGMA foreign_keys = ON;');
   await runMigrations(db);
@@ -83,6 +83,8 @@ const MIGRATIONS: Migration[] = [
   { version: 2, up: migrateV2 },
   { version: 3, up: migrateV3 },
   { version: 4, up: migrateV4 },
+  { version: 5, up: migrateV5 },
+  { version: 6, up: migrateV6 },
 ];
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
@@ -284,4 +286,66 @@ async function migrateV4(db: SQLiteDatabase): Promise<void> {
        AND category != ''
        AND (tags IS NULL OR tags = '[]' OR tags = '' OR tags = 'null')`,
   );
+}
+
+/**
+ * Migration v6 — collapse `issuer_*` + `recipient_*` into a single
+ * `counterparty_*` model, and rename `issuer_platform` → `payment_platform`.
+ *
+ * The user opted to discard pre-existing receipts rather than migrate them
+ * (the legacy data had Claude mis-mapping platforms like MercadoPago into
+ * `issuer_name`, which would corrupt the new schema). So we DELETE all rows
+ * before reshaping the table.
+ */
+async function migrateV6(db: SQLiteDatabase): Promise<void> {
+  // Wipe legacy rows (and dependent pending_reviews) — see header comment.
+  await db.execAsync(`DELETE FROM pending_reviews; DELETE FROM receipts;`);
+
+  // Drop legacy columns. expo-sqlite SDK 51 ships SQLite >= 3.39 → DROP COLUMN supported.
+  const LEGACY_COLUMNS = [
+    'issuer_name', 'issuer_cuit', 'issuer_type', 'issuer_platform',
+    'issuer_address', 'issuer_phone', 'issuer_email',
+    'recipient_name', 'recipient_cuit', 'recipient_alias',
+    'recipient_cbu', 'recipient_bank', 'recipient_account', 'recipient_type',
+  ];
+  for (const col of LEGACY_COLUMNS) {
+    await db.execAsync(`ALTER TABLE receipts DROP COLUMN ${col};`);
+  }
+
+  // Add counterparty + payment_platform columns.
+  const NEW_COLUMNS = [
+    'counterparty_name TEXT',
+    'counterparty_cuit TEXT',
+    'counterparty_type TEXT',
+    'counterparty_alias TEXT',
+    'counterparty_cbu TEXT',
+    'counterparty_bank TEXT',
+    'counterparty_account TEXT',
+    'counterparty_address TEXT',
+    'counterparty_phone TEXT',
+    'counterparty_email TEXT',
+    'payment_platform TEXT',
+  ];
+  for (const col of NEW_COLUMNS) {
+    await db.execAsync(`ALTER TABLE receipts ADD COLUMN ${col};`);
+  }
+}
+
+async function migrateV5(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS aliases (
+      id         TEXT PRIMARY KEY,
+      alias      TEXT NOT NULL,
+      created_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_aliases_alias_nocase ON aliases(alias COLLATE NOCASE);
+
+    CREATE TABLE IF NOT EXISTS alias_names (
+      alias_id        TEXT NOT NULL REFERENCES aliases(id) ON DELETE CASCADE,
+      name_normalized TEXT NOT NULL,
+      original_name   TEXT NOT NULL,
+      PRIMARY KEY (alias_id, name_normalized)
+    );
+    CREATE INDEX IF NOT EXISTS idx_alias_names_lookup ON alias_names(name_normalized);
+  `);
 }

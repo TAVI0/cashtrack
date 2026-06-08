@@ -28,6 +28,15 @@ import {
   deleteLookup,
   type LookupValue,
 } from '../../lib/lookups';
+import {
+  listAliases,
+  createAlias,
+  renameAlias,
+  deleteAlias,
+  addNameToAlias,
+  removeNameFromAlias,
+  type AliasWithNames,
+} from '../../lib/aliasesRepo';
 
 // ---------------------------------------------------------------------------
 // Generic edit modal
@@ -243,6 +252,153 @@ function LookupSection({ kind, title }: LookupSectionProps) {
 }
 
 // ---------------------------------------------------------------------------
+// Alias section
+// ---------------------------------------------------------------------------
+
+function AliasSection() {
+  const [items, setItems] = useState<AliasWithNames[]>([]);
+  const [expanded, setExpanded] = useState<Set<string>>(new Set());
+  const [aliasModal, setAliasModal] = useState<{ mode: 'add' | 'edit'; item?: AliasWithNames } | null>(null);
+  const [nameModal, setNameModal] = useState<{ aliasId: string } | null>(null);
+
+  const load = useCallback(async () => {
+    setItems(await listAliases());
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  async function handleSaveAlias(name: string) {
+    try {
+      if (aliasModal?.mode === 'add') {
+        await createAlias(name);
+      } else if (aliasModal?.item) {
+        await renameAlias(aliasModal.item.id, name);
+      }
+      setAliasModal(null);
+      load();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
+
+  async function handleAddName(name: string) {
+    if (!nameModal) return;
+    await addNameToAlias(nameModal.aliasId, name);
+    setNameModal(null);
+    load();
+  }
+
+  function confirmDeleteAlias(item: AliasWithNames) {
+    Alert.alert(
+      'Eliminar alias',
+      `¿Eliminás "${item.alias}" y todos sus nombres asociados?`,
+      [
+        { text: 'Cancelar', style: 'cancel' },
+        {
+          text: 'Eliminar',
+          style: 'destructive',
+          onPress: async () => {
+            await deleteAlias(item.id);
+            load();
+          },
+        },
+      ],
+    );
+  }
+
+  function toggleExpand(id: string) {
+    setExpanded((prev) => {
+      const next = new Set(prev);
+      if (next.has(id)) next.delete(id);
+      else next.add(id);
+      return next;
+    });
+  }
+
+  return (
+    <View style={styles.section}>
+      <Text style={styles.sectionTitle}>Alias</Text>
+      <Text style={styles.helpText}>
+        Asociá un nombre corto a varios emisores o destinatarios. Cuando un comprobante coincida,
+        se muestra el alias arriba y el nombre original al lado.
+      </Text>
+      {items.map((item) => {
+        const isOpen = expanded.has(item.id);
+        return (
+          <View key={item.id} style={styles.aliasBlock}>
+            <View style={styles.row}>
+              <TouchableOpacity style={styles.rowLabel} onPress={() => toggleExpand(item.id)}>
+                <Text style={styles.rowText}>
+                  {isOpen ? '▼ ' : '▶ '}{item.alias}
+                </Text>
+                <Text style={styles.rowSubtext}>
+                  {item.names.length} nombre{item.names.length === 1 ? '' : 's'}
+                </Text>
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => setAliasModal({ mode: 'edit', item })} style={styles.trashBtn}>
+                <Ionicons name="pencil-outline" size={18} color={colors.textMuted} />
+              </TouchableOpacity>
+              <TouchableOpacity onPress={() => confirmDeleteAlias(item)} style={styles.trashBtn}>
+                <Ionicons name="trash-outline" size={18} color="#ef4444" />
+              </TouchableOpacity>
+            </View>
+            {isOpen && (
+              <View style={styles.aliasNames}>
+                {item.names.length === 0 ? (
+                  <Text style={styles.rowSubtext}>Todavía no hay nombres asociados.</Text>
+                ) : (
+                  item.names.map((n) => (
+                    <View key={n.name_normalized} style={styles.nameRow}>
+                      <Text style={styles.nameText} numberOfLines={1}>{n.original_name}</Text>
+                      <TouchableOpacity
+                        onPress={() => removeNameFromAlias(item.id, n.name_normalized).then(load)}
+                        style={styles.trashBtn}
+                      >
+                        <Ionicons name="close" size={16} color="#ef4444" />
+                      </TouchableOpacity>
+                    </View>
+                  ))
+                )}
+                <TouchableOpacity
+                  style={styles.addBtn}
+                  onPress={() => setNameModal({ aliasId: item.id })}
+                >
+                  <Ionicons name="add" size={16} color={colors.accent} />
+                  <Text style={styles.addBtnText}>Agregar nombre</Text>
+                </TouchableOpacity>
+              </View>
+            )}
+          </View>
+        );
+      })}
+      <TouchableOpacity style={styles.addBtn} onPress={() => setAliasModal({ mode: 'add' })}>
+        <Ionicons name="add" size={18} color={colors.accent} />
+        <Text style={styles.addBtnText}>Nuevo alias</Text>
+      </TouchableOpacity>
+
+      {aliasModal && (
+        <EditModal
+          visible
+          title={aliasModal.mode === 'add' ? 'Nuevo alias' : 'Renombrar alias'}
+          initialValue={aliasModal.item?.alias ?? ''}
+          onSave={handleSaveAlias}
+          onCancel={() => setAliasModal(null)}
+        />
+      )}
+      {nameModal && (
+        <EditModal
+          visible
+          title="Agregar nombre asociado"
+          initialValue=""
+          onSave={handleAddName}
+          onCancel={() => setNameModal(null)}
+        />
+      )}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Screen
 // ---------------------------------------------------------------------------
 
@@ -286,6 +442,7 @@ export default function SettingsScreen() {
     <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
       <Text style={styles.title}>Ajustes</Text>
       <PrivacySection />
+      <AliasSection />
       <TagSection />
       <LookupSection kind="payment_method" title="Métodos de pago" />
       <LookupSection kind="document_type" title="Tipos de documento" />
@@ -419,5 +576,30 @@ const styles = StyleSheet.create({
   },
   btnDisabled: {
     opacity: 0.5,
+  },
+  helpText: {
+    fontSize: 12,
+    color: colors.textMuted,
+    marginBottom: 12,
+    lineHeight: 17,
+  },
+  aliasBlock: {
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  aliasNames: {
+    paddingLeft: 16,
+    paddingBottom: 8,
+    gap: 4,
+  },
+  nameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  nameText: {
+    flex: 1,
+    fontSize: 13,
+    color: colors.text,
   },
 });

@@ -1,4 +1,4 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import {
   View,
   Text,
@@ -13,11 +13,19 @@ import {
   Modal,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
-import { useLocalSearchParams, useRouter } from 'expo-router';
+import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listLookups, type LookupValue } from '../../lib/lookups';
 import { findOrCreateTag } from '../../lib/tagsRepo';
+import {
+  listAliases,
+  createAlias,
+  addNameToAlias,
+  buildAliasResolver,
+  normalizeName,
+  type AliasWithNames,
+} from '../../lib/aliasesRepo';
 import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
 import type { Receipt } from '../../lib/types';
@@ -44,6 +52,29 @@ function formatExtraValue(v: unknown): string {
   }
 }
 
+function renderAliasRow(
+  name: string,
+  resolver: (n: string | null | undefined) => string | null,
+  open: (m: { name: string }) => void,
+) {
+  const trimmed = name.trim();
+  if (!trimmed) return null;
+  const matched = resolver(trimmed);
+  return (
+    <TouchableOpacity
+      style={styles.aliasRow}
+      onPress={() => open({ name: trimmed })}
+      activeOpacity={0.7}
+    >
+      <Text style={styles.aliasRowText}>
+        {matched
+          ? `🏷  Alias: ${matched}  ·  reasignar`
+          : '🏷  Asignar a un alias'}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
 /** ISO 8601 → "YYYY-MM-DD HH:mm" in local time, fallback al string crudo. */
 function formatStamp(iso: string): string {
   const d = new Date(iso);
@@ -55,7 +86,12 @@ function formatStamp(iso: string): string {
 export default function ReceiptDetailScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
   const router = useRouter();
+  const navigation = useNavigation();
   const { hidden } = useHideAmounts();
+
+  // Cuando una acción del usuario ya decidió la salida (guardar, confirmar,
+  // ignorar, reactivar, o "salir sin guardar"), salteamos el prompt de cambios.
+  const skipGuardRef = useRef(false);
 
   const [receipt, setReceipt] = useState<Receipt | null>(null);
   const [loading, setLoading] = useState(true);
@@ -69,12 +105,24 @@ export default function ReceiptDetailScreen() {
   // Tag suggestion chip state (from ai_raw_response)
   const [tagSuggestion, setTagSuggestion] = useState<string | null>(null);
 
+  // Alias state
+  const [aliases, setAliases] = useState<AliasWithNames[]>([]);
+  const [aliasResolver, setAliasResolver] = useState<((n: string | null | undefined) => string | null)>(() => () => null);
+  const [aliasModal, setAliasModal] = useState<{ name: string } | null>(null);
+  const [newAliasName, setNewAliasName] = useState('');
+
+  const reloadAliases = async () => {
+    const [list, resolver] = await Promise.all([listAliases(), buildAliasResolver()]);
+    setAliases(list);
+    setAliasResolver(() => resolver);
+  };
+
   // Editable fields
   const [receiptDate, setReceiptDate] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('ARS');
-  const [issuerName, setIssuerName] = useState('');
-  const [recipientName, setRecipientName] = useState('');
+  const [counterpartyName, setCounterpartyName] = useState('');
+  const [paymentPlatform, setPaymentPlatform] = useState('');
   const [tags, setTags] = useState<string[]>([]);
   const [paymentMethod, setPaymentMethod] = useState('');
   const [paymentType, setPaymentType] = useState('');
@@ -98,8 +146,8 @@ export default function ReceiptDetailScreen() {
         setReceiptDate(r.receipt_date ?? '');
         setAmount(r.amount !== null ? String(r.amount) : '');
         setCurrency(r.currency ?? 'ARS');
-        setIssuerName(r.issuer_name ?? '');
-        setRecipientName(r.recipient_name ?? '');
+        setCounterpartyName(r.counterparty_name ?? '');
+        setPaymentPlatform(r.payment_platform ?? '');
         setTags(r.tags ?? []);
         setPaymentMethod(r.payment_method ?? '');
         setPaymentType(r.payment_type ?? '');
@@ -120,7 +168,76 @@ export default function ReceiptDetailScreen() {
         }
       })
       .finally(() => setLoading(false));
+    reloadAliases();
   }, [id]);
+
+  // ¿Hay ediciones sin guardar respecto del comprobante cargado?
+  const isDirty = useMemo(() => {
+    if (!receipt) return false;
+    return (
+      receiptDate !== (receipt.receipt_date ?? '') ||
+      amount !== (receipt.amount !== null ? String(receipt.amount) : '') ||
+      currency !== (receipt.currency ?? 'ARS') ||
+      counterpartyName !== (receipt.counterparty_name ?? '') ||
+      paymentPlatform !== (receipt.payment_platform ?? '') ||
+      JSON.stringify(tags) !== JSON.stringify(receipt.tags ?? []) ||
+      paymentMethod !== (receipt.payment_method ?? '') ||
+      paymentType !== (receipt.payment_type ?? '') ||
+      documentType !== (receipt.document_type ?? '') ||
+      description !== (receipt.description ?? '')
+    );
+  }, [
+    receipt, receiptDate, amount, currency, counterpartyName, paymentPlatform,
+    tags, paymentMethod, paymentType, documentType, description,
+  ]);
+
+  // Intercepta cualquier salida de la pantalla (botón atrás, gesto, "Volver")
+  // y pregunta qué hacer si hay cambios sin guardar.
+  useEffect(() => {
+    const sub = (navigation as any).addListener('beforeRemove', (e: any) => {
+      if (skipGuardRef.current || saving || !isDirty) return;
+      e.preventDefault();
+      Alert.alert(
+        'Cambios sin guardar',
+        'Tenés cambios sin guardar en este comprobante.',
+        [
+          { text: 'Seguir editando', style: 'cancel' },
+          {
+            text: 'Salir sin guardar',
+            style: 'destructive',
+            onPress: () => {
+              skipGuardRef.current = true;
+              navigation.dispatch(e.data.action);
+            },
+          },
+          { text: 'Guardar', onPress: () => { handleSave(); } },
+        ],
+      );
+    });
+    return sub;
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [navigation, isDirty, saving]);
+
+  async function handleAssignToAlias(aliasId: string) {
+    if (!aliasModal) return;
+    await addNameToAlias(aliasId, aliasModal.name);
+    setAliasModal(null);
+    setNewAliasName('');
+    reloadAliases();
+  }
+
+  async function handleCreateAliasAndAssign() {
+    if (!aliasModal || !newAliasName.trim()) return;
+    try {
+      const a = await createAlias(newAliasName);
+      await addNameToAlias(a.id, aliasModal.name);
+      setAliasModal(null);
+      setNewAliasName('');
+      reloadAliases();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
 
   async function handleAddSuggestedTag() {
     if (!tagSuggestion) return;
@@ -146,14 +263,15 @@ export default function ReceiptDetailScreen() {
         receipt_date: receiptDate || null,
         amount: isNaN(parsedAmount as number) ? null : parsedAmount,
         currency: currency || null,
-        issuer_name: issuerName || null,
-        recipient_name: recipientName || null,
+        counterparty_name: counterpartyName || null,
+        payment_platform: paymentPlatform || null,
         tags,
         payment_method: paymentMethod || null,
         payment_type: paymentType || null,
         document_type: documentType || null,
         description: description || null,
       });
+      skipGuardRef.current = true;
       router.back();
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
@@ -171,8 +289,8 @@ export default function ReceiptDetailScreen() {
         receipt_date: receiptDate || null,
         amount: isNaN(parsedAmount as number) ? null : parsedAmount,
         currency: currency || null,
-        issuer_name: issuerName || null,
-        recipient_name: recipientName || null,
+        counterparty_name: counterpartyName || null,
+        payment_platform: paymentPlatform || null,
         tags,
         payment_method: paymentMethod || null,
         payment_type: paymentType || null,
@@ -181,6 +299,7 @@ export default function ReceiptDetailScreen() {
       });
       await confirmReceipt(id);
       schedulePendingReminderIfNeeded().catch(() => null);
+      skipGuardRef.current = true;
       router.back();
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
@@ -204,6 +323,7 @@ export default function ReceiptDetailScreen() {
             try {
               await ignoreReceipt(id);
               schedulePendingReminderIfNeeded().catch(() => null);
+              skipGuardRef.current = true;
               router.back();
             } catch (err) {
               Alert.alert('Error', (err as Error).message);
@@ -222,6 +342,7 @@ export default function ReceiptDetailScreen() {
     try {
       await restoreReceipt(id);
       schedulePendingReminderIfNeeded().catch(() => null);
+      skipGuardRef.current = true;
       router.back();
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
@@ -261,6 +382,77 @@ export default function ReceiptDetailScreen() {
 
   return (
     <>
+      {/* Alias assignment modal */}
+      <Modal
+        visible={!!aliasModal}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setAliasModal(null)}
+      >
+        <TouchableOpacity
+          style={styles.aliasBackdrop}
+          activeOpacity={1}
+          onPress={() => setAliasModal(null)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.aliasBox}>
+            <Text style={styles.aliasTitle}>Asignar alias</Text>
+            <Text style={styles.aliasSubtitle} numberOfLines={2}>
+              "{aliasModal?.name}"
+            </Text>
+
+            <ScrollView style={styles.aliasList}>
+              {aliases.length === 0 ? (
+                <Text style={styles.aliasEmpty}>Todavía no tenés alias. Creá uno abajo.</Text>
+              ) : (
+                aliases.map((a) => {
+                  const isAssigned = aliasModal
+                    ? a.names.some((n) => n.name_normalized === normalizeName(aliasModal.name))
+                    : false;
+                  return (
+                    <TouchableOpacity
+                      key={a.id}
+                      style={[styles.aliasItem, isAssigned && styles.aliasItemActive]}
+                      onPress={() => handleAssignToAlias(a.id)}
+                    >
+                      <Text style={styles.aliasItemText}>
+                        {a.alias} {isAssigned ? '✓' : ''}
+                      </Text>
+                      <Text style={styles.aliasItemSubtext}>
+                        {a.names.length} nombre{a.names.length === 1 ? '' : 's'}
+                      </Text>
+                    </TouchableOpacity>
+                  );
+                })
+              )}
+            </ScrollView>
+
+            <Text style={styles.aliasDivider}>o crear uno nuevo</Text>
+            <TextInput
+              style={styles.input}
+              value={newAliasName}
+              onChangeText={setNewAliasName}
+              placeholder="Ej: Luz, Gas, Sueldo"
+              placeholderTextColor={colors.textMuted}
+            />
+            <View style={styles.aliasActions}>
+              <TouchableOpacity
+                style={[styles.btn, styles.btnBack, { flex: 1 }]}
+                onPress={() => { setAliasModal(null); setNewAliasName(''); }}
+              >
+                <Text style={styles.btnBackText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.btn, styles.btnPrimary, { flex: 1 }, !newAliasName.trim() && styles.btnDisabled]}
+                onPress={handleCreateAliasAndAssign}
+                disabled={!newAliasName.trim()}
+              >
+                <Text style={styles.btnPrimaryText}>Crear y asignar</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Image lightbox */}
       <Modal
         visible={lightboxVisible}
@@ -374,22 +566,28 @@ export default function ReceiptDetailScreen() {
           autoCapitalize="characters"
         />
 
-        <Text style={styles.label}>Emisor</Text>
+        <Text style={styles.label}>Contraparte</Text>
         <TextInput
           style={styles.input}
-          value={issuerName}
-          onChangeText={setIssuerName}
-          placeholder="Nombre del emisor"
+          value={counterpartyName}
+          onChangeText={setCounterpartyName}
+          placeholder={
+            paymentType === 'ingreso' || paymentType === 'devolucion'
+              ? 'Quién te mandó la plata'
+              : 'A quién le pagaste'
+          }
           placeholderTextColor={colors.textMuted}
         />
+        {renderAliasRow(counterpartyName, aliasResolver, setAliasModal)}
 
-        <Text style={styles.label}>Destinatario</Text>
+        <Text style={styles.label}>Plataforma / billetera</Text>
         <TextInput
           style={styles.input}
-          value={recipientName}
-          onChangeText={setRecipientName}
-          placeholder="Nombre del destinatario"
+          value={paymentPlatform}
+          onChangeText={setPaymentPlatform}
+          placeholder="mercadopago, modo, galicia…"
           placeholderTextColor={colors.textMuted}
+          autoCapitalize="none"
         />
 
         <Text style={styles.label}>Método de pago</Text>
@@ -713,5 +911,82 @@ const styles = StyleSheet.create({
   lightboxImage: {
     width: '100%',
     height: '100%',
+  },
+  // Alias row + modal
+  aliasRow: {
+    marginTop: 6,
+    paddingVertical: 4,
+    alignSelf: 'flex-start',
+  },
+  aliasRowText: {
+    fontSize: 12,
+    color: colors.accent,
+    fontWeight: '600',
+  },
+  aliasBackdrop: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 20,
+  },
+  aliasBox: {
+    width: '100%',
+    maxWidth: 420,
+    backgroundColor: colors.bgElevated,
+    borderRadius: 14,
+    padding: 20,
+    gap: 12,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  aliasTitle: {
+    fontSize: 17,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  aliasSubtitle: {
+    fontSize: 13,
+    color: colors.textMuted,
+    fontStyle: 'italic',
+  },
+  aliasList: {
+    maxHeight: 220,
+  },
+  aliasEmpty: {
+    fontSize: 13,
+    color: colors.textMuted,
+    paddingVertical: 8,
+  },
+  aliasItem: {
+    paddingVertical: 10,
+    paddingHorizontal: 12,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  aliasItemActive: {
+    backgroundColor: colors.bgInput,
+  },
+  aliasItemText: {
+    fontSize: 15,
+    color: colors.text,
+    fontWeight: '600',
+  },
+  aliasItemSubtext: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 2,
+  },
+  aliasDivider: {
+    fontSize: 11,
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.5,
+    textAlign: 'center',
+    marginTop: 4,
+  },
+  aliasActions: {
+    flexDirection: 'row',
+    gap: 8,
   },
 });

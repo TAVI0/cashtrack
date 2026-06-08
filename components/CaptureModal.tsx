@@ -19,6 +19,7 @@ import { colors } from '../lib/theme';
 import { extractReceipt } from '../lib/extractReceipt';
 import { insertReceipt, findRecentDuplicate } from '../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../lib/notifications';
+import TagPicker from './TagPicker';
 
 interface Props {
   visible: boolean;
@@ -47,6 +48,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   const total = uris.length;
 
   const [notes, setNotes] = useState<string[]>([]);
+  const [tagsByImage, setTagsByImage] = useState<string[][]>([]);
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
@@ -55,6 +57,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   useEffect(() => {
     if (uris.length > 0) {
       setNotes(new Array(uris.length).fill(''));
+      setTagsByImage(uris.map(() => []));
       setCurrentIndex(0);
       setProgress(null);
     }
@@ -69,6 +72,14 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     });
   }
 
+  function updateTagsAt(idx: number, value: string[]) {
+    setTagsByImage((prev) => {
+      const next = [...prev];
+      next[idx] = value;
+      return next;
+    });
+  }
+
   function goPrev() {
     if (currentIndex > 0) setCurrentIndex(currentIndex - 1);
   }
@@ -76,7 +87,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     if (currentIndex < total - 1) setCurrentIndex(currentIndex + 1);
   }
 
-  async function processOne(uri: string, note: string): Promise<ProcessOutcome> {
+  async function processOne(uri: string, note: string, tags: string[]): Promise<ProcessOutcome> {
     try {
       const manipulated = await ImageManipulator.manipulateAsync(
         uri,
@@ -89,8 +100,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       const duplicate = await findRecentDuplicate({
         amount: extracted.amount,
         receipt_date: extracted.receipt_date,
-        recipient_name: extracted.recipient_name,
-        issuer_name: extracted.issuer_name,
+        counterparty_name: extracted.counterparty_name,
       });
 
       if (duplicate) {
@@ -114,6 +124,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       const { status } = await insertReceipt(extracted, {
         imageUri: persistedUri,
         description: note.trim() || undefined,
+        tags,
       });
       return { uri, ok: true, status };
     } catch (err) {
@@ -128,7 +139,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     const outcomes: ProcessOutcome[] = [];
 
     for (let i = 0; i < uris.length; i++) {
-      const outcome = await processOne(uris[i], notes[i] ?? '');
+      const outcome = await processOne(uris[i], notes[i] ?? '', tagsByImage[i] ?? []);
       outcomes.push(outcome);
       setProgress({ done: i + 1, total: uris.length });
     }
@@ -164,12 +175,14 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     setProgress(null);
     Alert.alert(uris.length === 1 ? 'Listo' : 'Procesamiento finalizado', summary);
     setNotes([]);
+    setTagsByImage([]);
     setCurrentIndex(0);
     onSuccess();
   }
 
   function handleDiscard() {
     setNotes([]);
+    setTagsByImage([]);
     setCurrentIndex(0);
     setProgress(null);
     onClose();
@@ -222,6 +235,12 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
               </TouchableOpacity>
             )}
           </View>
+
+          <Text style={styles.noteLabel}>Etiquetas</Text>
+          <TagPicker
+            selected={tagsByImage[currentIndex] ?? []}
+            onChange={(t) => updateTagsAt(currentIndex, t)}
+          />
 
           <Text style={styles.noteLabel}>Nota</Text>
           <TextInput

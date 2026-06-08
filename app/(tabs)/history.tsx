@@ -17,6 +17,31 @@ import type { Receipt, Status } from '../../lib/types';
 
 type Filter = 'all' | Status;
 type DateFilter = 'all' | 'this-month' | 'last-month' | 'last-30';
+type SortKey = 'created' | 'occurred';
+type SortDir = 'desc' | 'asc';
+
+const SORT_KEYS: { key: SortKey; label: string }[] = [
+  { key: 'created', label: 'Cargado' },
+  { key: 'occurred', label: 'Ocurrido' },
+];
+
+function occurredAt(r: Receipt): string {
+  const d = r.receipt_date ?? r.created_at.slice(0, 10);
+  const t = r.receipt_time ?? '00:00';
+  return `${d}T${t}`;
+}
+
+function sortReceipts(rows: Receipt[], key: SortKey, dir: SortDir): Receipt[] {
+  const mult = dir === 'desc' ? -1 : 1;
+  const getter = key === 'created' ? (r: Receipt) => r.created_at : occurredAt;
+  return [...rows].sort((a, b) => {
+    const va = getter(a);
+    const vb = getter(b);
+    if (va < vb) return -1 * mult;
+    if (va > vb) return 1 * mult;
+    return 0;
+  });
+}
 
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'Todos' },
@@ -64,6 +89,9 @@ export default function HistoryScreen() {
   const [selectedTags, setSelectedTags] = useState<Set<string>>(new Set());
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
+  const [sortOpen, setSortOpen] = useState(false);
+  const [sortKey, setSortKey] = useState<SortKey>('created');
+  const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -105,7 +133,7 @@ export default function HistoryScreen() {
   const activeFilterCount =
     (filter !== 'all' ? 1 : 0) + (dateFilter !== 'all' ? 1 : 0) + (selectedTags.size > 0 ? 1 : 0);
 
-  const visible = receipts.filter((r) => {
+  const filtered = receipts.filter((r) => {
     if (filter !== 'all' && r.status !== filter) return false;
     const range = getDateRange(dateFilter);
     if (range) {
@@ -118,8 +146,8 @@ export default function HistoryScreen() {
     if (debouncedSearch.trim()) {
       const q = debouncedSearch.toLowerCase();
       const haystack = [
-        r.recipient_name,
-        r.issuer_name,
+        r.counterparty_name,
+        r.payment_platform,
         r.description,
         ...(r.tags ?? []),
         r.amount !== null ? String(r.amount) : '',
@@ -131,6 +159,10 @@ export default function HistoryScreen() {
     }
     return true;
   });
+
+  const visible = sortReceipts(filtered, sortKey, sortDir);
+  const sortLabel = SORT_KEYS.find((s) => s.key === sortKey)?.label ?? '';
+  const dirArrow = sortDir === 'desc' ? '↓' : '↑';
 
   return (
     <View style={styles.container}>
@@ -173,8 +205,24 @@ export default function HistoryScreen() {
         </View>
 
         <TouchableOpacity
+          style={[styles.filtersBtn, sortOpen && styles.filtersBtnActive]}
+          onPress={() => {
+            setSortOpen((v) => !v);
+            if (!sortOpen) setFiltersOpen(false);
+          }}
+          activeOpacity={0.75}
+        >
+          <Text style={[styles.filtersBtnText, sortOpen && styles.filtersBtnTextActive]}>
+            {dirArrow} {sortLabel}
+          </Text>
+        </TouchableOpacity>
+
+        <TouchableOpacity
           style={[styles.filtersBtn, (filtersOpen || activeFilterCount > 0) && styles.filtersBtnActive]}
-          onPress={() => setFiltersOpen((v) => !v)}
+          onPress={() => {
+            setFiltersOpen((v) => !v);
+            if (!filtersOpen) setSortOpen(false);
+          }}
           activeOpacity={0.75}
         >
           <Text style={[styles.filtersBtnText, (filtersOpen || activeFilterCount > 0) && styles.filtersBtnTextActive]}>
@@ -182,6 +230,48 @@ export default function HistoryScreen() {
           </Text>
         </TouchableOpacity>
       </View>
+
+      {sortOpen && (
+        <View style={styles.filtersPanel}>
+          <Text style={styles.filtersGroupLabel}>Ordenar por</Text>
+          <View style={styles.chipRow}>
+            {SORT_KEYS.map(({ key, label }) => (
+              <TouchableOpacity
+                key={key}
+                style={[styles.chip, sortKey === key && styles.chipActive]}
+                onPress={() => setSortKey(key)}
+                activeOpacity={0.75}
+              >
+                <Text style={[styles.chipText, sortKey === key && styles.chipTextActive]}>
+                  {label}
+                </Text>
+              </TouchableOpacity>
+            ))}
+          </View>
+
+          <Text style={styles.filtersGroupLabel}>Dirección</Text>
+          <View style={styles.chipRow}>
+            <TouchableOpacity
+              style={[styles.chip, sortDir === 'desc' && styles.chipActive]}
+              onPress={() => setSortDir('desc')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.chipText, sortDir === 'desc' && styles.chipTextActive]}>
+                ↓ Más nuevo primero
+              </Text>
+            </TouchableOpacity>
+            <TouchableOpacity
+              style={[styles.chip, sortDir === 'asc' && styles.chipActive]}
+              onPress={() => setSortDir('asc')}
+              activeOpacity={0.75}
+            >
+              <Text style={[styles.chipText, sortDir === 'asc' && styles.chipTextActive]}>
+                ↑ Más viejo primero
+              </Text>
+            </TouchableOpacity>
+          </View>
+        </View>
+      )}
 
       {filtersOpen && (
         <View style={styles.filtersPanel}>

@@ -7,7 +7,7 @@
 import { useState, useEffect } from 'react';
 import * as SecureStore from 'expo-secure-store';
 
-const KEY = 'comprob.hide-amounts';
+const KEY = 'cashtrack.hide-amounts';
 
 // Module-level singleton state
 let _hidden = false;

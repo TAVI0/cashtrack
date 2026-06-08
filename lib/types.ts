@@ -21,9 +21,8 @@ export type DocumentType =
   | 'recibo_sueldo'
   | 'otro';
 
-export type IssuerType = 'empresa' | 'particular' | 'banco' | 'billetera' | 'other';
-
-export type RecipientType = 'empresa' | 'particular' | 'banco' | 'other';
+/** Type of the other party in the transaction. */
+export type CounterpartyType = 'persona' | 'empresa' | 'gobierno' | 'otro';
 
 export type PaymentMethod =
   | 'transferencia'
@@ -31,6 +30,23 @@ export type PaymentMethod =
   | 'credito'
   | 'efectivo'
   | 'qr'
+  | 'otro';
+
+/**
+ * The wallet/bank/network used to move the money (the "rail").
+ * Distinct from `payment_method`: a transferencia (method) can be sent
+ * via MercadoPago, MODO, Brubank, etc. (platform).
+ */
+export type PaymentPlatform =
+  | 'mercadopago'
+  | 'naranja'
+  | 'brubank'
+  | 'hsbc'
+  | 'bbva'
+  | 'galicia'
+  | 'santander'
+  | 'uala'
+  | 'modo'
   | 'otro';
 
 // ---------------------------------------------------------------------------
@@ -49,21 +65,18 @@ export interface ExtractedReceipt {
   amount_usd: number | null;
   exchange_rate: number | null;
 
-  issuer_name: string | null;
-  issuer_cuit: string | null;
-  issuer_type: string | null;
-  issuer_platform: string | null;
-  issuer_address: string | null;
-  issuer_phone: string | null;
-  issuer_email: string | null;
+  counterparty_name: string | null;
+  counterparty_cuit: string | null;
+  counterparty_type: string | null;
+  counterparty_alias: string | null;
+  counterparty_cbu: string | null;
+  counterparty_bank: string | null;
+  counterparty_account: string | null;
+  counterparty_address: string | null;
+  counterparty_phone: string | null;
+  counterparty_email: string | null;
 
-  recipient_name: string | null;
-  recipient_cuit: string | null;
-  recipient_alias: string | null;
-  recipient_cbu: string | null;
-  recipient_bank: string | null;
-  recipient_account: string | null;
-  recipient_type: string | null;
+  payment_platform: string | null;
 
   receipt_number: string | null;
   reference_code: string | null;
@@ -81,7 +94,7 @@ export interface ExtractedReceipt {
 }
 
 // ---------------------------------------------------------------------------
-// Receipt — mirrors the `receipts` table columns from lib/db.ts migrateV1
+// Receipt — mirrors the `receipts` table columns from lib/db.ts
 // ---------------------------------------------------------------------------
 
 /**
@@ -98,20 +111,17 @@ export interface Receipt {
   currency: string | null;
   amount_usd: number | null;
   exchange_rate: number | null;
-  issuer_name: string | null;
-  issuer_cuit: string | null;
-  issuer_type: string | null;
-  issuer_platform: string | null;
-  issuer_address: string | null;
-  issuer_phone: string | null;
-  issuer_email: string | null;
-  recipient_name: string | null;
-  recipient_cuit: string | null;
-  recipient_alias: string | null;
-  recipient_cbu: string | null;
-  recipient_bank: string | null;
-  recipient_account: string | null;
-  recipient_type: string | null;
+  counterparty_name: string | null;
+  counterparty_cuit: string | null;
+  counterparty_type: string | null;
+  counterparty_alias: string | null;
+  counterparty_cbu: string | null;
+  counterparty_bank: string | null;
+  counterparty_account: string | null;
+  counterparty_address: string | null;
+  counterparty_phone: string | null;
+  counterparty_email: string | null;
+  payment_platform: string | null;
   receipt_number: string | null;
   reference_code: string | null;
   payment_method: string | null;

@@ -171,7 +171,7 @@ export default function StatsScreen() {
             <View style={{ flex: 1 }}>
               <Text style={styles.summaryLabel}>Mayor egreso del mes</Text>
               <Text style={styles.summarySubLabel} numberOfLines={1}>
-                {biggestEgreso.issuer_name ?? biggestEgreso.recipient_name ?? 'Sin nombre'}
+                {biggestEgreso.counterparty_name ?? 'Sin nombre'}
               </Text>
             </View>
             <Text style={[styles.summaryValue, { color: colors.danger }]}>

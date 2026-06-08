@@ -45,41 +45,32 @@ export function decideStatus(
  */
 export async function insertReceipt(
   extracted: ExtractedReceipt,
-  opts: { imageUri?: string; imageHash?: string; description?: string } = {},
+  opts: { imageUri?: string; imageHash?: string; description?: string; tags?: string[] } = {},
 ): Promise<{ id: string; status: 'pending' | 'confirmed' | 'ignored'; needsReview: 0 | 1 }> {
   const db = await getDb();
   const id = uuidv4();
   const now = new Date().toISOString();
   const aiRaw = JSON.stringify(extracted);
 
-  // Build candidate tag names from Claude's suggestions.
-  // We normalize (trim) each candidate and look it up in the tags table
-  // (case-insensitive). Only matched tags are persisted; unmatched are silently
-  // discarded — the user can assign them manually from the detail screen.
+  // Tags elegidas explícitamente por el usuario en la captura. Se persisten
+  // tal cual (ya son nombres reales seleccionados desde el TagPicker).
+  const matchedTagNames: string[] = [];
+  for (const t of opts.tags ?? []) {
+    const name = t.trim();
+    if (name && !matchedTagNames.some((x) => x.toLowerCase() === name.toLowerCase())) {
+      matchedTagNames.push(name);
+    }
+  }
+
+  // Sugerencias de Claude: sólo se suman si matchean una tag existente
+  // (case-insensitive). Las que no matchean se descartan silenciosamente.
   const rawCandidates: string[] = [
     ...(extracted.category_suggestion ? [extracted.category_suggestion] : []),
     ...(extracted.tags_suggestion ?? []),
   ].map((s) => s.trim()).filter(Boolean);
-
-  // También miramos la nota del usuario (opts.description): cada palabra y la
-  // frase completa pueden matchear una tag. Esto permite que escribir
-  // "Transporte" como nota al capturar el comprobante sume la tag Transporte
-  // automáticamente.
-  if (opts.description) {
-    const note = opts.description.trim();
-    if (note) {
-      rawCandidates.push(note);
-      for (const word of note.split(/[\s,;.\-/|]+/)) {
-        const w = word.trim();
-        if (w.length > 1) rawCandidates.push(w);
-      }
-    }
-  }
-
-  const matchedTagNames: string[] = [];
   for (const candidate of rawCandidates) {
     const tag = await findTagByName(candidate);
-    if (tag && !matchedTagNames.includes(tag.name)) {
+    if (tag && !matchedTagNames.some((x) => x.toLowerCase() === tag.name.toLowerCase())) {
       matchedTagNames.push(tag.name);
     }
   }
@@ -104,10 +95,10 @@ export async function insertReceipt(
         id, created_at, updated_at,
         receipt_date, receipt_time,
         amount, currency, amount_usd, exchange_rate,
-        issuer_name, issuer_cuit, issuer_type, issuer_platform,
-        issuer_address, issuer_phone, issuer_email,
-        recipient_name, recipient_cuit, recipient_alias,
-        recipient_cbu, recipient_bank, recipient_account, recipient_type,
+        counterparty_name, counterparty_cuit, counterparty_type,
+        counterparty_alias, counterparty_cbu, counterparty_bank, counterparty_account,
+        counterparty_address, counterparty_phone, counterparty_email,
+        payment_platform,
         receipt_number, reference_code,
         payment_method, payment_type, document_type,
         category, subcategory, tags, description,
@@ -117,10 +108,10 @@ export async function insertReceipt(
         ?, ?, ?,
         ?, ?,
         ?, ?, ?, ?,
-        ?, ?, ?, ?,
-        ?, ?, ?,
         ?, ?, ?,
         ?, ?, ?, ?,
+        ?, ?, ?,
+        ?,
         ?, ?,
         ?, ?, ?,
         ?, ?, ?, ?,
@@ -131,10 +122,10 @@ export async function insertReceipt(
         id, now, now,
         extracted.receipt_date, extracted.receipt_time,
         extracted.amount, extracted.currency ?? 'ARS', extracted.amount_usd, extracted.exchange_rate,
-        extracted.issuer_name, extracted.issuer_cuit, extracted.issuer_type, extracted.issuer_platform,
-        extracted.issuer_address, extracted.issuer_phone, extracted.issuer_email,
-        extracted.recipient_name, extracted.recipient_cuit, extracted.recipient_alias,
-        extracted.recipient_cbu, extracted.recipient_bank, extracted.recipient_account, extracted.recipient_type,
+        extracted.counterparty_name, extracted.counterparty_cuit, extracted.counterparty_type,
+        extracted.counterparty_alias, extracted.counterparty_cbu, extracted.counterparty_bank, extracted.counterparty_account,
+        extracted.counterparty_address, extracted.counterparty_phone, extracted.counterparty_email,
+        extracted.payment_platform,
         extracted.receipt_number, extracted.reference_code,
         extracted.payment_method, normalizedPaymentType, extracted.document_type,
         null, null, serializeTags(matchedTagNames), opts.description ?? null,
@@ -201,10 +192,10 @@ export async function updateReceipt(id: string, patch: Partial<Receipt>): Promis
 
   const WHITELIST = new Set<string>([
     'receipt_date', 'receipt_time', 'amount', 'currency', 'amount_usd', 'exchange_rate',
-    'issuer_name', 'issuer_cuit', 'issuer_type', 'issuer_platform',
-    'issuer_address', 'issuer_phone', 'issuer_email',
-    'recipient_name', 'recipient_cuit', 'recipient_alias',
-    'recipient_cbu', 'recipient_bank', 'recipient_account', 'recipient_type',
+    'counterparty_name', 'counterparty_cuit', 'counterparty_type',
+    'counterparty_alias', 'counterparty_cbu', 'counterparty_bank', 'counterparty_account',
+    'counterparty_address', 'counterparty_phone', 'counterparty_email',
+    'payment_platform',
     'receipt_number', 'reference_code', 'payment_method', 'payment_type', 'document_type',
     'category', 'subcategory', 'tags', 'description',
     'status', 'ai_confidence', 'ai_raw_response', 'needs_review',
@@ -423,14 +414,13 @@ export async function listAllUsedTags(): Promise<string[]> {
 /**
  * Looks for a recently-inserted receipt that appears to be a duplicate.
  * Matches on: amount (±0.01), receipt_date (within 1 day), AND
- * recipient_name OR issuer_name (same value, case-insensitive).
+ * counterparty_name (same value, case-insensitive).
  * Only considers receipts created in the last 30 days.
  */
 export async function findRecentDuplicate(args: {
   amount: number | null;
   receipt_date: string | null;
-  recipient_name: string | null;
-  issuer_name: string | null;
+  counterparty_name: string | null;
 }): Promise<Receipt | null> {
   if (args.amount === null && args.receipt_date === null) return null;
 
@@ -454,17 +444,9 @@ export async function findRecentDuplicate(args: {
     params.push(prev, next);
   }
 
-  const nameConditions: string[] = [];
-  if (args.recipient_name) {
-    nameConditions.push('LOWER(recipient_name) = LOWER(?)');
-    params.push(args.recipient_name);
-  }
-  if (args.issuer_name) {
-    nameConditions.push('LOWER(issuer_name) = LOWER(?)');
-    params.push(args.issuer_name);
-  }
-  if (nameConditions.length > 0) {
-    conditions.push(`(${nameConditions.join(' OR ')})`);
+  if (args.counterparty_name) {
+    conditions.push('LOWER(counterparty_name) = LOWER(?)');
+    params.push(args.counterparty_name);
   }
 
   const where = conditions.join(' AND ');
@@ -515,10 +497,10 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
 
   const WHITELIST = new Set<string>([
     'receipt_date', 'receipt_time', 'amount', 'currency', 'amount_usd', 'exchange_rate',
-    'issuer_name', 'issuer_cuit', 'issuer_type', 'issuer_platform',
-    'issuer_address', 'issuer_phone', 'issuer_email',
-    'recipient_name', 'recipient_cuit', 'recipient_alias',
-    'recipient_cbu', 'recipient_bank', 'recipient_account', 'recipient_type',
+    'counterparty_name', 'counterparty_cuit', 'counterparty_type',
+    'counterparty_alias', 'counterparty_cbu', 'counterparty_bank', 'counterparty_account',
+    'counterparty_address', 'counterparty_phone', 'counterparty_email',
+    'payment_platform',
     'receipt_number', 'reference_code', 'payment_method', 'payment_type', 'document_type',
     'category', 'subcategory', 'tags', 'description',
     'image_uri', 'image_hash', 'extra_data',
@@ -533,10 +515,10 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       id, created_at, updated_at,
       receipt_date, receipt_time,
       amount, currency, amount_usd, exchange_rate,
-      issuer_name, issuer_cuit, issuer_type, issuer_platform,
-      issuer_address, issuer_phone, issuer_email,
-      recipient_name, recipient_cuit, recipient_alias,
-      recipient_cbu, recipient_bank, recipient_account, recipient_type,
+      counterparty_name, counterparty_cuit, counterparty_type,
+      counterparty_alias, counterparty_cbu, counterparty_bank, counterparty_account,
+      counterparty_address, counterparty_phone, counterparty_email,
+      payment_platform,
       receipt_number, reference_code,
       payment_method, payment_type, document_type,
       category, subcategory, tags, description,
@@ -546,10 +528,10 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       ?, ?, ?,
       ?, ?,
       ?, ?, ?, ?,
-      ?, ?, ?, ?,
-      ?, ?, ?,
       ?, ?, ?,
       ?, ?, ?, ?,
+      ?, ?, ?,
+      ?,
       ?, ?,
       ?, ?, ?,
       ?, ?, ?, ?,
@@ -560,10 +542,10 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       id, now, now,
       safe.receipt_date ?? null, safe.receipt_time ?? null,
       safe.amount ?? null, safe.currency ?? 'ARS', safe.amount_usd ?? null, safe.exchange_rate ?? null,
-      safe.issuer_name ?? null, safe.issuer_cuit ?? null, safe.issuer_type ?? null, safe.issuer_platform ?? null,
-      safe.issuer_address ?? null, safe.issuer_phone ?? null, safe.issuer_email ?? null,
-      safe.recipient_name ?? null, safe.recipient_cuit ?? null, safe.recipient_alias ?? null,
-      safe.recipient_cbu ?? null, safe.recipient_bank ?? null, safe.recipient_account ?? null, safe.recipient_type ?? null,
+      safe.counterparty_name ?? null, safe.counterparty_cuit ?? null, safe.counterparty_type ?? null,
+      safe.counterparty_alias ?? null, safe.counterparty_cbu ?? null, safe.counterparty_bank ?? null, safe.counterparty_account ?? null,
+      safe.counterparty_address ?? null, safe.counterparty_phone ?? null, safe.counterparty_email ?? null,
+      safe.payment_platform ?? null,
       safe.receipt_number ?? null, safe.reference_code ?? null,
       safe.payment_method ?? null, safe.payment_type ?? null, safe.document_type ?? null,
       safe.category ?? null, safe.subcategory ?? null,

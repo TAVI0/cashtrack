@@ -13,6 +13,7 @@ import {
 import { colors } from '../../lib/theme';
 import { useState, useCallback } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import CaptureModal from '../../components/CaptureModal';
 import { useHideAmounts } from '../../lib/hideAmounts';
@@ -26,6 +27,7 @@ import {
 
 export default function DashboardScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [stats, setStats] = useState<DashboardStats | null>(null);
   const [categories, setCategories] = useState<CategoryBreakdown[]>([]);
   const { hidden } = useHideAmounts();
@@ -109,7 +111,7 @@ export default function DashboardScreen() {
   return (
     <ScrollView
       style={styles.scroll}
-      contentContainerStyle={styles.container}
+      contentContainerStyle={[styles.container, { paddingTop: insets.top + 12 }]}
       refreshControl={<RefreshControl refreshing={refreshing} onRefresh={handleRefresh} />}
     >
       <Text style={styles.title}>Comprobantes</Text>

@@ -10,6 +10,7 @@ import {
   ScrollView,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
 import { listReceipts, listPending, listAllUsedTags } from '../../lib/receipts';
 import ReceiptCard from '../../components/ReceiptCard';
@@ -80,6 +81,7 @@ function getDateRange(df: DateFilter): { from: string; to: string } | null {
 
 export default function HistoryScreen() {
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -165,7 +167,7 @@ export default function HistoryScreen() {
   const dirArrow = sortDir === 'desc' ? '↓' : '↑';
 
   return (
-    <View style={styles.container}>
+    <View style={[styles.container, { paddingTop: insets.top + 12 }]}>
       <View style={styles.titleRow}>
         <Text style={styles.title}>Historial</Text>
         {pendingCount > 0 && (

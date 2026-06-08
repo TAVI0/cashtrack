@@ -11,6 +11,7 @@ import {
   Switch,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { Ionicons } from '@expo/vector-icons';
@@ -438,8 +439,9 @@ function DataSection() {
 }
 
 export default function SettingsScreen() {
+  const insets = useSafeAreaInsets();
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+    <ScrollView style={styles.scroll} contentContainerStyle={[styles.container, { paddingTop: insets.top + 12 }]}>
       <Text style={styles.title}>Ajustes</Text>
       <PrivacySection />
       <AliasSection />

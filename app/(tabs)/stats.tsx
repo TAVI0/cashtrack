@@ -7,6 +7,7 @@ import {
   StyleSheet,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import {
   getMonthlyTotals,
   getCategorySpend,
@@ -33,6 +34,7 @@ function formatAmount(value: number, hidden: boolean): string {
 
 export default function StatsScreen() {
   const { hidden } = useHideAmounts();
+  const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = useState(true);
   const [monthlyTotals, setMonthlyTotals] = useState<MonthRow[]>([]);
@@ -80,7 +82,7 @@ export default function StatsScreen() {
   const maxCategory = Math.max(...categorySpend.map((r) => r.total), 1);
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+    <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}>
       <Text style={styles.screenTitle}>Estadísticas</Text>
 
       {/* Section 1: Últimos 6 meses */}

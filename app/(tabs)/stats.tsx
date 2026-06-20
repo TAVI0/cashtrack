@@ -1,35 +1,26 @@
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useEffect } from 'react';
 import {
   View,
   Text,
   ScrollView,
   ActivityIndicator,
   StyleSheet,
+  TouchableOpacity,
 } from 'react-native';
 import { useFocusEffect } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
-import {
-  getMonthlyTotals,
-  getCategorySpend,
-  getBiggestEgreso,
-  getDashboardStats,
-} from '../../lib/receipts';
-import type { Receipt } from '../../lib/types';
+import { getSpendByTag, listAllUsedTags, type SpendBreakdown } from '../../lib/receipts';
 import { useHideAmounts } from '../../lib/hideAmounts';
-import { colors } from '../../lib/theme';
-
-interface MonthRow { month: string; total: number }
-interface CategoryRow { category: string | null; total: number; count: number }
-
-function currentMonthPrefix(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
-}
+import { colors, chartPalette, chartResidualColor } from '../../lib/theme';
+import PieChart, { type PieSlice } from '../../components/PieChart';
 
 function formatAmount(value: number, hidden: boolean): string {
   if (hidden) return '$ •••';
   const abs = Math.abs(value);
-  return `${value < 0 ? '-' : ''}$ ${abs.toLocaleString('es-AR', { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
+  return `${value < 0 ? '-' : ''}$ ${abs.toLocaleString('es-AR', {
+    minimumFractionDigits: 0,
+    maximumFractionDigits: 0,
+  })}`;
 }
 
 export default function StatsScreen() {
@@ -37,156 +28,263 @@ export default function StatsScreen() {
   const insets = useSafeAreaInsets();
 
   const [loading, setLoading] = useState(true);
-  const [monthlyTotals, setMonthlyTotals] = useState<MonthRow[]>([]);
-  const [categorySpend, setCategorySpend] = useState<CategoryRow[]>([]);
-  const [biggestEgreso, setBiggestEgreso] = useState<Receipt | null>(null);
-  const [monthCount, setMonthCount] = useState(0);
+  const [usedTags, setUsedTags] = useState<string[]>([]);
+  const [selectedTag, setSelectedTag] = useState<string | null>(null);
+  const [breakdown, setBreakdown] = useState<SpendBreakdown | null>(null);
+  const [reloadToken, setReloadToken] = useState(0);
 
+  // Refresh everything whenever the screen regains focus.
   useFocusEffect(
     useCallback(() => {
-      let active = true;
-      setLoading(true);
-
-      const prefix = currentMonthPrefix();
-
-      Promise.all([
-        getMonthlyTotals(6),
-        getCategorySpend(30),
-        getBiggestEgreso(prefix),
-        getDashboardStats(),
-      ])
-        .then(([monthly, cats, biggest, stats]) => {
-          if (!active) return;
-          setMonthlyTotals(monthly);
-          setCategorySpend(cats);
-          setBiggestEgreso(biggest);
-          setMonthCount(stats.total);
-        })
-        .catch(() => null)
-        .finally(() => { if (active) setLoading(false); });
-
-      return () => { active = false; };
+      setReloadToken((t) => t + 1);
     }, []),
   );
 
-  if (loading) {
-    return (
-      <View style={styles.center}>
-        <ActivityIndicator size="large" color={colors.accent} />
-      </View>
-    );
+  // Tag list (independent of selection).
+  useEffect(() => {
+    let active = true;
+    listAllUsedTags()
+      .then((tags) => {
+        if (active) setUsedTags(tags);
+      })
+      .catch(() => null);
+    return () => {
+      active = false;
+    };
+  }, [reloadToken]);
+
+  // Breakdown reacts to the selected tag (and focus).
+  useEffect(() => {
+    let active = true;
+    setLoading(true);
+    getSpendByTag(selectedTag)
+      .then((b) => {
+        if (active) setBreakdown(b);
+      })
+      .catch(() => null)
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [selectedTag, reloadToken]);
+
+  // Build coloured pie slices (residual bucket always uses the grey token).
+  const pieData: PieSlice[] = [];
+  if (breakdown) {
+    let paletteIdx = 0;
+    for (const slice of breakdown.slices) {
+      pieData.push({
+        label: slice.label,
+        value: slice.total,
+        color: slice.residual
+          ? chartResidualColor
+          : chartPalette[paletteIdx++ % chartPalette.length],
+      });
+    }
   }
 
-  // Max absolute value for bar scaling
-  const maxMonthly = Math.max(...monthlyTotals.map((r) => Math.abs(r.total)), 1);
-  const maxCategory = Math.max(...categorySpend.map((r) => r.total), 1);
+  const hasSpend = !!breakdown && breakdown.totalSpend > 0;
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}>
+    <ScrollView
+      style={styles.scroll}
+      contentContainerStyle={[styles.content, { paddingTop: insets.top + 12 }]}
+    >
       <Text style={styles.screenTitle}>Estadísticas</Text>
 
-      {/* Section 1: Últimos 6 meses */}
-      <Text style={styles.sectionTitle}>Últimos 6 meses</Text>
-      {monthlyTotals.length === 0 ? (
-        <Text style={styles.empty}>Sin datos aún.</Text>
-      ) : (
-        monthlyTotals.map((row) => {
-          const isPositive = row.total >= 0;
-          const pct = Math.abs(row.total) / maxMonthly;
-          return (
-            <View key={row.month} style={styles.barRow}>
-              <View style={styles.barLabelCol}>
-                <Text style={styles.barLabel}>{row.month}</Text>
-              </View>
-              <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    {
-                      width: `${Math.max(pct * 100, 2)}%`,
-                      backgroundColor: isPositive ? colors.success : colors.danger,
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.barValueCol}>
-                <Text
-                  style={[
-                    styles.barValue,
-                    { color: isPositive ? colors.success : colors.danger },
-                  ]}
-                  numberOfLines={1}
-                >
-                  {formatAmount(row.total, hidden)}
-                </Text>
-              </View>
-            </View>
-          );
-        })
-      )}
+      {/* Tag selector */}
+      <Text style={styles.sectionTitle}>Filtrar por etiqueta</Text>
+      <ScrollView
+        horizontal
+        showsHorizontalScrollIndicator={false}
+        contentContainerStyle={styles.chipRow}
+      >
+        <TagChip
+          label="Todas"
+          active={selectedTag === null}
+          onPress={() => setSelectedTag(null)}
+        />
+        {usedTags.map((tag) => (
+          <TagChip
+            key={tag}
+            label={tag}
+            active={selectedTag === tag}
+            onPress={() => setSelectedTag(tag)}
+          />
+        ))}
+      </ScrollView>
 
-      {/* Section 2: Top 5 categorías */}
-      <Text style={styles.sectionTitle}>Top 5 categorías (últimos 30 días)</Text>
-      {categorySpend.length === 0 ? (
-        <Text style={styles.empty}>Sin datos en los últimos 30 días.</Text>
-      ) : (
-        categorySpend.map((row, i) => {
-          const pct = row.total / maxCategory;
-          return (
-            <View key={row.category ?? `null-${i}`} style={styles.barRow}>
-              <View style={styles.barLabelCol}>
-                <Text style={styles.barLabel} numberOfLines={1}>
-                  {row.category ?? 'Sin categoría'}
-                </Text>
-              </View>
-              <View style={styles.barTrack}>
-                <View
-                  style={[
-                    styles.barFill,
-                    {
-                      width: `${Math.max(pct * 100, 2)}%`,
-                      backgroundColor: colors.accent,
-                    },
-                  ]}
-                />
-              </View>
-              <View style={styles.barValueCol}>
-                <Text style={[styles.barValue, { color: colors.accent }]} numberOfLines={1}>
-                  {formatAmount(row.total, hidden)}
-                </Text>
-              </View>
-            </View>
-          );
-        })
-      )}
-
-      {/* Section 3: Resumen del mes */}
-      <Text style={styles.sectionTitle}>Resumen del mes</Text>
-      <View style={styles.summaryCard}>
-        <View style={styles.summaryRow}>
-          <Text style={styles.summaryLabel}>Total de comprobantes</Text>
-          <Text style={styles.summaryValue}>{monthCount}</Text>
+      {loading ? (
+        <View style={styles.loadingBox}>
+          <ActivityIndicator size="large" color={colors.accent} />
         </View>
+      ) : !hasSpend ? (
+        <Text style={styles.empty}>
+          {selectedTag
+            ? `Sin gastos registrados para «${selectedTag}».`
+            : 'Sin gastos registrados todavía.'}
+        </Text>
+      ) : (
+        <>
+          {/* Donut */}
+          <Text style={styles.sectionTitle}>
+            {selectedTag ? `«${selectedTag}» por otras etiquetas` : 'Gasto por etiqueta'}
+          </Text>
+          <View style={styles.chartWrap}>
+            <PieChart
+              data={pieData}
+              size={200}
+              strokeWidth={30}
+              centerLabel={formatAmount(breakdown!.totalSpend, hidden)}
+              centerSubLabel="gastado"
+            />
+          </View>
 
-        {biggestEgreso ? (
-          <View style={[styles.summaryRow, styles.summaryRowBorder]}>
-            <View style={{ flex: 1 }}>
-              <Text style={styles.summaryLabel}>Mayor egreso del mes</Text>
-              <Text style={styles.summarySubLabel} numberOfLines={1}>
-                {biggestEgreso.counterparty_name ?? 'Sin nombre'}
-              </Text>
-            </View>
-            <Text style={[styles.summaryValue, { color: colors.danger }]}>
-              {formatAmount(-(biggestEgreso.amount ?? 0), hidden)}
-            </Text>
+          {/* Legend */}
+          <View style={styles.legend}>
+            {breakdown!.slices.map((slice, i) => {
+              const pct =
+                breakdown!.totalSpend > 0
+                  ? (slice.total / breakdown!.totalSpend) * 100
+                  : 0;
+              return (
+                <View key={`${slice.label}-${i}`} style={styles.legendRow}>
+                  <View
+                    style={[styles.legendDot, { backgroundColor: pieData[i]?.color }]}
+                  />
+                  <Text style={styles.legendLabel} numberOfLines={1}>
+                    {slice.label}
+                  </Text>
+                  <Text style={styles.legendPct}>{pct.toFixed(0)}%</Text>
+                  <Text style={styles.legendValue}>
+                    {formatAmount(slice.total, hidden)}
+                  </Text>
+                </View>
+              );
+            })}
           </View>
-        ) : (
-          <View style={[styles.summaryRow, styles.summaryRowBorder]}>
-            <Text style={styles.summaryLabel}>Sin egresos este mes.</Text>
+
+          {/* Summary */}
+          <Text style={styles.sectionTitle}>Resumen</Text>
+          <View style={styles.summaryCard}>
+            <SummaryRow
+              label="Total gastado"
+              value={formatAmount(breakdown!.totalSpend, hidden)}
+              valueColor={colors.danger}
+            />
+            <SummaryRow
+              label="Comprobantes de gasto"
+              value={String(breakdown!.spendCount)}
+              border
+            />
+            <SummaryRow
+              label="Ticket promedio"
+              value={formatAmount(breakdown!.avgSpend, hidden)}
+              border
+            />
+            {breakdown!.biggest && (
+              <SummaryRow
+                label="Mayor gasto"
+                sublabel={breakdown!.biggest.name ?? 'Sin nombre'}
+                value={formatAmount(breakdown!.biggest.amount, hidden)}
+                valueColor={colors.danger}
+                border
+              />
+            )}
+            {breakdown!.totalIncome > 0 && (
+              <SummaryRow
+                label="Ingresos (esta etiqueta)"
+                value={formatAmount(breakdown!.totalIncome, hidden)}
+                valueColor={colors.success}
+                border
+              />
+            )}
           </View>
-        )}
-      </View>
+
+          {/* Top transfer destinations */}
+          {breakdown!.topAliases.length > 0 && (
+            <>
+              <Text style={styles.sectionTitle}>Principales destinatarios</Text>
+              <View style={styles.summaryCard}>
+                {breakdown!.topAliases.map((a, i) => (
+                  <View
+                    key={`${a.alias}-${i}`}
+                    style={[styles.summaryRow, i > 0 && styles.summaryRowBorder]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.summaryValue} numberOfLines={1}>
+                        {a.alias}
+                      </Text>
+                      <Text style={styles.summarySubLabel}>
+                        {a.isAlias ? 'alias' : 'nombre'} · {a.count}{' '}
+                        {a.count === 1 ? 'transferencia' : 'transferencias'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.summaryValue, { color: colors.danger }]}>
+                      {formatAmount(a.total, hidden)}
+                    </Text>
+                  </View>
+                ))}
+              </View>
+            </>
+          )}
+        </>
+      )}
     </ScrollView>
+  );
+}
+
+function TagChip({
+  label,
+  active,
+  onPress,
+}: {
+  label: string;
+  active: boolean;
+  onPress: () => void;
+}) {
+  return (
+    <TouchableOpacity
+      style={[styles.chip, active && styles.chipActive]}
+      onPress={onPress}
+      activeOpacity={0.75}
+    >
+      <Text style={[styles.chipText, active && styles.chipTextActive]} numberOfLines={1}>
+        {label}
+      </Text>
+    </TouchableOpacity>
+  );
+}
+
+function SummaryRow({
+  label,
+  sublabel,
+  value,
+  valueColor,
+  border,
+}: {
+  label: string;
+  sublabel?: string;
+  value: string;
+  valueColor?: string;
+  border?: boolean;
+}) {
+  return (
+    <View style={[styles.summaryRow, border && styles.summaryRowBorder]}>
+      <View style={{ flex: 1 }}>
+        <Text style={styles.summaryLabel}>{label}</Text>
+        {sublabel ? (
+          <Text style={styles.summarySubLabel} numberOfLines={1}>
+            {sublabel}
+          </Text>
+        ) : null}
+      </View>
+      <Text style={[styles.summaryValue, valueColor ? { color: valueColor } : null]}>
+        {value}
+      </Text>
+    </View>
   );
 }
 
@@ -198,12 +296,6 @@ const styles = StyleSheet.create({
   content: {
     padding: 20,
     paddingBottom: 48,
-  },
-  center: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: colors.bg,
   },
   screenTitle: {
     fontSize: 26,
@@ -223,40 +315,80 @@ const styles = StyleSheet.create({
   empty: {
     fontSize: 14,
     color: colors.textMuted,
+    paddingVertical: 24,
+    textAlign: 'center',
+  },
+  loadingBox: {
+    paddingVertical: 60,
+    alignItems: 'center',
+  },
+  // Tag selector
+  chipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingRight: 8,
+  },
+  chip: {
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    borderRadius: 999,
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxWidth: 160,
+  },
+  chipActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  chipText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    fontWeight: '500',
+  },
+  chipTextActive: {
+    color: colors.accentText,
+    fontWeight: '700',
+  },
+  // Chart
+  chartWrap: {
+    alignItems: 'center',
     paddingVertical: 8,
   },
-  barRow: {
+  // Legend
+  legend: {
+    marginTop: 16,
+    gap: 10,
+  },
+  legendRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 10,
     gap: 8,
   },
-  barLabelCol: {
-    width: 72,
-  },
-  barLabel: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  barTrack: {
-    flex: 1,
+  legendDot: {
+    width: 12,
     height: 12,
-    backgroundColor: colors.bgElevated,
-    borderRadius: 6,
-    overflow: 'hidden',
+    borderRadius: 3,
   },
-  barFill: {
-    height: '100%',
-    borderRadius: 6,
+  legendLabel: {
+    flex: 1,
+    fontSize: 14,
+    color: colors.text,
   },
-  barValueCol: {
-    width: 90,
-    alignItems: 'flex-end',
+  legendPct: {
+    fontSize: 13,
+    color: colors.textMuted,
+    width: 44,
+    textAlign: 'right',
   },
-  barValue: {
-    fontSize: 12,
+  legendValue: {
+    fontSize: 13,
     fontWeight: '600',
+    color: colors.text,
+    width: 96,
+    textAlign: 'right',
   },
+  // Summary
   summaryCard: {
     backgroundColor: colors.bgElevated,
     borderRadius: 12,

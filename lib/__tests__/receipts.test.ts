@@ -2,7 +2,7 @@
 jest.mock('../db', () => ({ getDb: jest.fn() }));
 jest.mock('../tagsRepo', () => ({ findTagByName: jest.fn() }));
 
-import { decideStatus } from '../receipts';
+import { decideStatus, aggregateSpendByTag } from '../receipts';
 
 // ---------------------------------------------------------------------------
 // decideStatus — 8 pure function cases (no DB required)
@@ -75,5 +75,110 @@ describe('decideStatus', () => {
     expect(
       decideStatus({ needs_review: false, confidence: 0.9, hasMatchedTags: false }),
     ).toEqual({ status: 'pending', needsReview: 1 });
+  });
+});
+
+// ---------------------------------------------------------------------------
+// aggregateSpendByTag — pure spend/pie aggregation (no DB)
+// ---------------------------------------------------------------------------
+
+type Row = {
+  tags: string[];
+  amount: number | null;
+  payment_type: string | null;
+  counterparty_name: string | null;
+  counterparty_alias: string | null;
+};
+
+const row = (
+  tags: string[],
+  amount: number | null,
+  payment_type: string | null = 'egreso',
+  counterparty_name: string | null = null,
+  counterparty_alias: string | null = null,
+): Row => ({ tags, amount, payment_type, counterparty_name, counterparty_alias });
+
+describe('aggregateSpendByTag', () => {
+  it('filters by tag and buckets co-tags; solo-tag receipts go to residual', () => {
+    const rows: Row[] = [
+      row(['transporte'], 1000), // → "Sin otra etiqueta"
+      row(['transporte', 'ocio'], 500), // → ocio
+      row(['transporte', 'salud'], 300), // → salud
+      row(['otra'], 999), // not matched, ignored
+    ];
+    const r = aggregateSpendByTag(rows, 'transporte');
+
+    expect(r.totalSpend).toBe(1800);
+    expect(r.spendCount).toBe(3);
+    const byLabel = Object.fromEntries(r.slices.map((s) => [s.label, s.total]));
+    expect(byLabel['ocio']).toBe(500);
+    expect(byLabel['salud']).toBe(300);
+    expect(byLabel['Sin otra etiqueta']).toBe(1000);
+    // Slices sum to the true total (equal-split keeps the pie honest).
+    expect(r.slices.reduce((s, x) => s + x.total, 0)).toBe(1800);
+    // Residual bucket is always last.
+    expect(r.slices[r.slices.length - 1].residual).toBe(true);
+  });
+
+  it('splits a receipt equally across multiple secondary tags', () => {
+    const rows: Row[] = [row(['transporte', 'ocio', 'salud'], 900)];
+    const r = aggregateSpendByTag(rows, 'transporte');
+    const byLabel = Object.fromEntries(r.slices.map((s) => [s.label, s.total]));
+    expect(byLabel['ocio']).toBe(450);
+    expect(byLabel['salud']).toBe(450);
+    expect(r.totalSpend).toBe(900);
+  });
+
+  it('excludes income from the pie but reports it separately', () => {
+    const rows: Row[] = [
+      row(['transporte'], 1000, 'egreso'),
+      row(['transporte'], 5000, 'ingreso'),
+      row(['transporte'], 200, 'devolucion'),
+    ];
+    const r = aggregateSpendByTag(rows, 'transporte');
+    expect(r.totalSpend).toBe(1000);
+    expect(r.totalIncome).toBe(5200);
+    expect(r.spendCount).toBe(1);
+  });
+
+  it('matches tags case-insensitively', () => {
+    const rows: Row[] = [row(['Transporte', 'Ocio'], 400)];
+    const r = aggregateSpendByTag(rows, 'transporte');
+    expect(r.totalSpend).toBe(400);
+    expect(r.slices.some((s) => s.label === 'Ocio')).toBe(true);
+  });
+
+  it('global view (null filter) splits each receipt across all its tags', () => {
+    const rows: Row[] = [
+      row(['comida', 'super'], 200),
+      row([], 100),
+    ];
+    const r = aggregateSpendByTag(rows, null);
+    const byLabel = Object.fromEntries(r.slices.map((s) => [s.label, s.total]));
+    expect(byLabel['comida']).toBe(100);
+    expect(byLabel['super']).toBe(100);
+    expect(byLabel['Sin etiqueta']).toBe(100);
+    expect(r.totalSpend).toBe(300);
+  });
+
+  it('ranks top destinations by full (unsplit) amount, alias preferred over name', () => {
+    const rows: Row[] = [
+      row(['transporte', 'ocio'], 1000, 'egreso', 'Juan Perez', 'juan.mp'),
+      row(['transporte'], 500, 'egreso', 'Juan Perez', 'juan.mp'),
+      row(['transporte'], 800, 'egreso', 'Kiosco', null),
+    ];
+    const r = aggregateSpendByTag(rows, 'transporte');
+    expect(r.topAliases[0]).toMatchObject({ alias: 'juan.mp', isAlias: true, total: 1500, count: 2 });
+    expect(r.topAliases[1]).toMatchObject({ alias: 'Kiosco', isAlias: false, total: 800, count: 1 });
+  });
+
+  it('tracks the biggest single spend', () => {
+    const rows: Row[] = [
+      row(['x'], 100, 'egreso', 'chico'),
+      row(['x'], 9000, 'egreso', 'grande'),
+    ];
+    const r = aggregateSpendByTag(rows, 'x');
+    expect(r.biggest).toEqual({ name: 'grande', amount: 9000 });
+    expect(r.avgSpend).toBe(4550);
   });
 });

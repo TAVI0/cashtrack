@@ -16,3 +16,24 @@ export const colors = {
   danger: '#ef4444',
   success: '#22c55e',
 } as const;
+
+/**
+ * Distinct, readable slice colours for charts (pie/donut).
+ * Ordered for maximum contrast between adjacent slices. The last entry
+ * (greyish) is reserved by convention for the "Sin otra etiqueta" bucket.
+ */
+export const chartPalette = [
+  '#3b82f6', // azul
+  '#f59e0b', // ámbar
+  '#10b981', // esmeralda
+  '#ef4444', // rojo
+  '#a855f7', // violeta
+  '#ec4899', // rosa
+  '#14b8a6', // teal
+  '#eab308', // amarillo
+  '#6366f1', // índigo
+  '#f97316', // naranja
+] as const;
+
+/** Colour used for the residual "Sin otra etiqueta" / "Sin etiqueta" slice. */
+export const chartResidualColor = '#64748b';

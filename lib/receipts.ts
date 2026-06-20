@@ -560,75 +560,219 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
 }
 
 // ---------------------------------------------------------------------------
-// Stats helpers
+// Tag spend breakdown (pie chart source)
 // ---------------------------------------------------------------------------
 
+/** One slice of the pie: a tag and its attributed spend. */
+export interface SpendSlice {
+  /** Tag name as displayed, or the residual bucket label. */
+  label: string;
+  /** Attributed spend (absolute ARS). For multi-tag receipts this is a share. */
+  total: number;
+  /** How many receipts contributed to this slice (whole receipts, not shares). */
+  count: number;
+  /** True when this is the residual "Sin (otra) etiqueta" bucket. */
+  residual: boolean;
+}
+
+export interface SpendBreakdown {
+  /** The tag the breakdown is filtered by, or null for the global view. */
+  filterTag: string | null;
+  /** True total spend (egresos, absolute) of the matched receipts. */
+  totalSpend: number;
+  /** True total income (ingresos/devoluciones) of the matched receipts. */
+  totalIncome: number;
+  /** Number of spend receipts matched. */
+  spendCount: number;
+  /** totalSpend / spendCount (0 when no spend). */
+  avgSpend: number;
+  /** The single biggest spend receipt matched, if any. */
+  biggest: { name: string | null; amount: number } | null;
+  /** Co-tag (or per-tag) slices, sorted desc by total; residual bucket last. */
+  slices: SpendSlice[];
+  /** Top transfer destinations (alias, else name) by spend. Desc, capped. */
+  topAliases: AliasStat[];
+}
+
+/** A transfer destination aggregated by alias (or counterparty name). */
+export interface AliasStat {
+  /** Alias when present, otherwise the counterparty name. */
+  alias: string;
+  /** Whether `alias` came from counterparty_alias (true) or the name (false). */
+  isAlias: boolean;
+  total: number;
+  count: number;
+}
+
+const isIncomeType = (pt: string | null): boolean =>
+  pt === 'ingreso' || pt === 'devolucion';
+
 /**
- * Returns last N calendar months as { month: 'YYYY-MM', total: number }.
- * total = signed sum: ingresos/devoluciones positive, egresos/ajustes negative.
- * Ignores 'ignored' receipts.
+ * Aggregates spend by tag. PURE — no DB, fully testable.
+ *
+ * Attribution model (deliberate, so the pie partitions a real whole):
+ *  - Only "spend" receipts feed the pie (payment_type NOT ingreso/devolucion);
+ *    absolute amounts are used.
+ *  - When `filterTag` is set, only receipts carrying that tag count, and each
+ *    receipt's amount is split EQUALLY among its OTHER tags. Receipts with no
+ *    other tag fall into the "Sin otra etiqueta" residual bucket.
+ *  - When `filterTag` is null (global view), each receipt's amount is split
+ *    equally among ALL its tags; untagged receipts go to "Sin etiqueta".
+ *
+ * Equal-split guarantees the slice totals sum to `totalSpend` exactly.
+ * Tag matching/grouping is case-insensitive; the first-seen casing is shown.
  */
-export async function getMonthlyTotals(
-  months: number,
-): Promise<Array<{ month: string; total: number }>> {
-  const db = await getDb();
-  const rows = await db.getAllAsync<{ month: string; total: number }>(
-    `SELECT
-       substr(created_at, 1, 7) as month,
-       SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN COALESCE(amount,0) ELSE -COALESCE(amount,0) END) as total
-     FROM receipts
-     WHERE status != 'ignored'
-     GROUP BY month
-     ORDER BY month DESC
-     LIMIT ?`,
-    [months],
-  );
-  return rows.reverse();
+export function aggregateSpendByTag(
+  rows: Array<{
+    tags: string[];
+    amount: number | null;
+    payment_type: string | null;
+    counterparty_name: string | null;
+    counterparty_alias: string | null;
+  }>,
+  filterTag: string | null,
+): SpendBreakdown {
+  const norm = (s: string) => s.trim().toLowerCase();
+  const filterNorm = filterTag ? norm(filterTag) : null;
+  const residualLabel = filterTag ? 'Sin otra etiqueta' : 'Sin etiqueta';
+
+  // key (normalized) -> { label (first-seen), total, count }
+  const sliceMap = new Map<string, { label: string; total: number; count: number }>();
+  const bump = (key: string, label: string, amount: number) => {
+    const entry = sliceMap.get(key);
+    if (entry) {
+      entry.total += amount;
+      entry.count += 1;
+    } else {
+      sliceMap.set(key, { label, total: amount, count: 1 });
+    }
+  };
+
+  // Top transfer destinations: full (unsplit) amount per receipt, keyed by
+  // alias when present, otherwise the counterparty name.
+  const aliasMap = new Map<
+    string,
+    { label: string; isAlias: boolean; total: number; count: number }
+  >();
+
+  let totalSpend = 0;
+  let totalIncome = 0;
+  let spendCount = 0;
+  let biggest: { name: string | null; amount: number } | null = null;
+
+  for (const row of rows) {
+    const tags = row.tags ?? [];
+    if (filterNorm && !tags.some((t) => norm(t) === filterNorm)) continue;
+
+    const amt = row.amount ?? 0;
+    if (isIncomeType(row.payment_type)) {
+      totalIncome += Math.abs(amt);
+      continue; // income never feeds the spend pie
+    }
+
+    const abs = Math.abs(amt);
+    totalSpend += abs;
+    spendCount += 1;
+    if (abs > 0 && (!biggest || abs > biggest.amount)) {
+      biggest = { name: row.counterparty_name, amount: abs };
+    }
+
+    // Destination aggregation (full amount, not split).
+    const aliasRaw = row.counterparty_alias?.trim();
+    const nameRaw = row.counterparty_name?.trim();
+    const destLabel = aliasRaw || nameRaw;
+    if (abs > 0 && destLabel) {
+      const destKey = destLabel.toLowerCase();
+      const existing = aliasMap.get(destKey);
+      if (existing) {
+        existing.total += abs;
+        existing.count += 1;
+      } else {
+        aliasMap.set(destKey, {
+          label: destLabel,
+          isAlias: !!aliasRaw,
+          total: abs,
+          count: 1,
+        });
+      }
+    }
+
+    // Buckets = (other tags) when filtering, else (all tags). Dedupe case-insensitively.
+    const seen = new Set<string>();
+    const buckets: Array<{ key: string; label: string }> = [];
+    for (const raw of tags) {
+      const label = raw.trim();
+      if (!label) continue;
+      const key = norm(label);
+      if (filterNorm && key === filterNorm) continue; // drop the selected tag itself
+      if (seen.has(key)) continue;
+      seen.add(key);
+      buckets.push({ key, label });
+    }
+
+    if (buckets.length === 0) {
+      bump(' residual', residualLabel, abs);
+    } else {
+      const share = abs / buckets.length;
+      for (const b of buckets) bump(b.key, b.label, share);
+    }
+  }
+
+  const slices: SpendSlice[] = Array.from(sliceMap.entries())
+    .map(([key, v]) => ({
+      label: v.label,
+      total: v.total,
+      count: v.count,
+      residual: key === ' residual',
+    }))
+    .sort((a, b) => {
+      if (a.residual !== b.residual) return a.residual ? 1 : -1; // residual last
+      return b.total - a.total;
+    });
+
+  const topAliases: AliasStat[] = Array.from(aliasMap.values())
+    .map((v) => ({ alias: v.label, isAlias: v.isAlias, total: v.total, count: v.count }))
+    .sort((a, b) => b.total - a.total)
+    .slice(0, 5);
+
+  return {
+    filterTag,
+    totalSpend,
+    totalIncome,
+    spendCount,
+    avgSpend: spendCount > 0 ? totalSpend / spendCount : 0,
+    biggest,
+    slices,
+    topAliases,
+  };
 }
 
 /**
- * Returns category spend for the last N days (absolute sum, grouped by category).
- * Ignores 'ignored' receipts.
+ * DB-backed wrapper around aggregateSpendByTag. Reads all non-ignored receipts
+ * and groups them. `filterTag = null` → global per-tag view.
  */
-export async function getCategorySpend(
-  daysBack: number,
-): Promise<Array<{ category: string | null; total: number; count: number }>> {
+export async function getSpendByTag(filterTag: string | null): Promise<SpendBreakdown> {
   const db = await getDb();
-  const since = new Date(Date.now() - daysBack * 24 * 60 * 60 * 1000)
-    .toISOString()
-    .slice(0, 10);
-  const rows = await db.getAllAsync<{ category: string | null; total: number; count: number }>(
-    `SELECT
-       category,
-       SUM(ABS(COALESCE(amount, 0))) as total,
-       COUNT(*) as count
+  const rows = await db.getAllAsync<{
+    tags: string | null;
+    amount: number | null;
+    payment_type: string | null;
+    counterparty_name: string | null;
+    counterparty_alias: string | null;
+  }>(
+    `SELECT tags, amount, payment_type, counterparty_name, counterparty_alias
      FROM receipts
-     WHERE status != 'ignored'
-       AND date(created_at) >= ?
-     GROUP BY category
-     ORDER BY total DESC
-     LIMIT 5`,
-    [since],
+     WHERE status != 'ignored'`,
+    [],
   );
-  return rows;
-}
-
-/**
- * Returns the single biggest egreso/ajuste receipt in a given month (YYYY-MM).
- */
-export async function getBiggestEgreso(monthPrefix: string): Promise<Receipt | null> {
-  const db = await getDb();
-  const row = await db.getFirstAsync<Record<string, unknown>>(
-    `SELECT * FROM receipts
-     WHERE payment_type IN ('egreso','ajuste')
-       AND substr(created_at, 1, 7) = ?
-       AND status != 'ignored'
-     ORDER BY amount DESC
-     LIMIT 1`,
-    [monthPrefix],
-  );
-  if (!row) return null;
-  return hydrateRow(row);
+  const parsed = rows.map((r) => ({
+    tags: parseTags(r.tags),
+    amount: r.amount,
+    payment_type: r.payment_type,
+    counterparty_name: r.counterparty_name,
+    counterparty_alias: r.counterparty_alias,
+  }));
+  return aggregateSpendByTag(parsed, filterTag);
 }
 
 // ---------------------------------------------------------------------------

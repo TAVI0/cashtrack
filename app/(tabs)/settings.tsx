@@ -10,6 +10,8 @@ import {
   StyleSheet,
   Switch,
   ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -43,6 +45,37 @@ import {
 } from '../../lib/aliasesRepo';
 
 // ---------------------------------------------------------------------------
+// CollapsibleSection — reusable accordion wrapper
+// ---------------------------------------------------------------------------
+
+interface CollapsibleSectionProps {
+  title: string;
+  children: React.ReactNode;
+}
+
+function CollapsibleSection({ title, children }: CollapsibleSectionProps) {
+  const [open, setOpen] = useState(false);
+
+  return (
+    <View style={styles.section}>
+      <TouchableOpacity
+        style={styles.sectionHeader}
+        onPress={() => setOpen((v) => !v)}
+        activeOpacity={0.7}
+      >
+        <Text style={styles.sectionTitle}>{title}</Text>
+        <Ionicons
+          name={open ? 'chevron-down' : 'chevron-forward'}
+          size={18}
+          color={colors.textMuted}
+        />
+      </TouchableOpacity>
+      {open && <View style={styles.sectionBody}>{children}</View>}
+    </View>
+  );
+}
+
+// ---------------------------------------------------------------------------
 // Generic edit modal
 // ---------------------------------------------------------------------------
 
@@ -67,33 +100,38 @@ function EditModal({ visible, title, initialValue, onSave, onCancel }: EditModal
       onShow={handleOpen}
       onRequestClose={onCancel}
     >
-      <TouchableOpacity style={styles.modalBackdrop} activeOpacity={1} onPress={onCancel}>
-        <TouchableOpacity activeOpacity={1} style={styles.modalBox}>
-          <Text style={styles.modalTitle}>{title}</Text>
-          <TextInput
-            style={styles.modalInput}
-            value={value}
-            onChangeText={setValue}
-            autoFocus
-            placeholder="Nombre…"
-            placeholderTextColor={colors.textMuted}
-          />
-          <View style={styles.modalActions}>
-            <TouchableOpacity style={styles.modalBtnCancel} onPress={onCancel}>
-              <Text style={styles.modalBtnCancelText}>Cancelar</Text>
-            </TouchableOpacity>
-            <TouchableOpacity
-              style={[styles.modalBtnSave, !value.trim() && styles.btnDisabled]}
-              onPress={() => {
-                if (value.trim()) onSave(value.trim());
-              }}
-              disabled={!value.trim()}
-            >
-              <Text style={styles.modalBtnSaveText}>Guardar</Text>
-            </TouchableOpacity>
-          </View>
+      <KeyboardAvoidingView
+        style={styles.modalBackdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+        <TouchableOpacity style={styles.modalBackdropTouchable} activeOpacity={1} onPress={onCancel}>
+          <TouchableOpacity activeOpacity={1} style={styles.modalBox}>
+            <Text style={styles.modalTitle}>{title}</Text>
+            <TextInput
+              style={styles.modalInput}
+              value={value}
+              onChangeText={setValue}
+              autoFocus
+              placeholder="Nombre…"
+              placeholderTextColor={colors.textMuted}
+            />
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalBtnCancel} onPress={onCancel}>
+                <Text style={styles.modalBtnCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity
+                style={[styles.modalBtnSave, !value.trim() && styles.btnDisabled]}
+                onPress={() => {
+                  if (value.trim()) onSave(value.trim());
+                }}
+                disabled={!value.trim()}
+              >
+                <Text style={styles.modalBtnSaveText}>Guardar</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
         </TouchableOpacity>
-      </TouchableOpacity>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -145,8 +183,7 @@ function TagSection() {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Etiquetas</Text>
+    <CollapsibleSection title="Etiquetas">
       {items.map((item) => (
         <View key={item.id} style={styles.row}>
           <TouchableOpacity style={styles.rowLabel} onPress={() => setModal({ mode: 'edit', item })}>
@@ -171,7 +208,7 @@ function TagSection() {
           onCancel={() => setModal(null)}
         />
       )}
-    </View>
+    </CollapsibleSection>
   );
 }
 
@@ -224,8 +261,7 @@ function LookupSection({ kind, title }: LookupSectionProps) {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>{title}</Text>
+    <CollapsibleSection title={title}>
       {items.map((item) => (
         <View key={item.id} style={styles.row}>
           <TouchableOpacity style={styles.rowLabel} onPress={() => setModal({ mode: 'edit', item })}>
@@ -251,7 +287,7 @@ function LookupSection({ kind, title }: LookupSectionProps) {
           onCancel={() => setModal(null)}
         />
       )}
-    </View>
+    </CollapsibleSection>
   );
 }
 
@@ -320,8 +356,7 @@ function AliasSection() {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Alias</Text>
+    <CollapsibleSection title="Alias">
       <Text style={styles.helpText}>
         Asociá un nombre corto a varios emisores o destinatarios. Cuando un comprobante coincida,
         se muestra el alias arriba y el nombre original al lado.
@@ -398,7 +433,7 @@ function AliasSection() {
           onCancel={() => setNameModal(null)}
         />
       )}
-    </View>
+    </CollapsibleSection>
   );
 }
 
@@ -409,8 +444,7 @@ function AliasSection() {
 function PrivacySection() {
   const { hidden, toggle } = useHideAmounts();
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Privacidad</Text>
+    <CollapsibleSection title="Privacidad">
       <View style={[styles.row, { borderBottomWidth: 0 }]}>
         <Text style={[styles.rowText, { flex: 1 }]}>Ocultar montos</Text>
         <Switch
@@ -420,7 +454,7 @@ function PrivacySection() {
           thumbColor={colors.accentText}
         />
       </View>
-    </View>
+    </CollapsibleSection>
   );
 }
 
@@ -470,9 +504,7 @@ function DataSection() {
   }
 
   return (
-    <View style={styles.section}>
-      <Text style={styles.sectionTitle}>Datos</Text>
-
+    <CollapsibleSection title="Datos">
       {/* Par de backup sin pérdida: exportar e importar usan el mismo .db */}
       <TouchableOpacity
         style={styles.row}
@@ -520,54 +552,79 @@ function DataSection() {
         </View>
         <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </TouchableOpacity>
-    </View>
+    </CollapsibleSection>
   );
 }
 
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={[styles.container, { paddingTop: insets.top + 12 }]}>
-      <Text style={styles.title}>Ajustes</Text>
-      <PrivacySection />
-      <AliasSection />
-      <TagSection />
-      <LookupSection kind="payment_method" title="Métodos de pago" />
-      <LookupSection kind="document_type" title="Tipos de documento" />
-      <DataSection />
-    </ScrollView>
+    <View style={styles.flex}>
+      {/* Fixed header — stays above the ScrollView */}
+      <View style={[styles.header, { paddingTop: insets.top }]}>
+        <Text style={styles.title}>Ajustes</Text>
+      </View>
+
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.container}>
+        <PrivacySection />
+        <AliasSection />
+        <TagSection />
+        <LookupSection kind="payment_method" title="Métodos de pago" />
+        <LookupSection kind="document_type" title="Tipos de documento" />
+        <DataSection />
+      </ScrollView>
+    </View>
   );
 }
 
 const styles = StyleSheet.create({
+  flex: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
+  header: {
+    backgroundColor: colors.bg,
+    paddingHorizontal: 20,
+    paddingBottom: 12,
+  },
   scroll: {
     flex: 1,
     backgroundColor: colors.bg,
   },
   container: {
-    paddingTop: 20,
     paddingHorizontal: 16,
     paddingBottom: 40,
   },
   title: {
     fontSize: 24,
     fontWeight: 'bold',
-    marginBottom: 24,
     color: colors.text,
+    paddingTop: 12,
   },
   section: {
-    marginBottom: 28,
+    marginBottom: 12,
     backgroundColor: colors.bgElevated,
     borderRadius: 12,
-    padding: 16,
     borderWidth: 1,
     borderColor: colors.border,
+    overflow: 'hidden',
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    padding: 16,
   },
   sectionTitle: {
     fontSize: 15,
     fontWeight: '700',
     color: colors.text,
-    marginBottom: 12,
+  },
+  sectionBody: {
+    paddingHorizontal: 16,
+    paddingBottom: 16,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
   },
   row: {
     flexDirection: 'row',
@@ -608,6 +665,12 @@ const styles = StyleSheet.create({
   modalBackdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.7)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  modalBackdropTouchable: {
+    flex: 1,
+    width: '100%',
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -670,6 +733,7 @@ const styles = StyleSheet.create({
     color: colors.textMuted,
     marginBottom: 12,
     lineHeight: 17,
+    marginTop: 8,
   },
   aliasBlock: {
     borderBottomWidth: 1,

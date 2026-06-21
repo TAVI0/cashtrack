@@ -10,6 +10,7 @@ import {
   schedulePendingReminderIfNeeded,
 } from '../lib/notifications';
 import { colors } from '../lib/theme';
+import VersionBadge from '../components/VersionBadge';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -36,6 +37,7 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: colors.bg },
         }}
       />
+      <VersionBadge />
     </View>
   );
 }

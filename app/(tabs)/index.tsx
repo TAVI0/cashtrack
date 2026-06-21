@@ -24,6 +24,7 @@ import {
   type DashboardStats,
   type CategoryBreakdown,
 } from '../../lib/receipts';
+import { formatMoney } from '../../lib/format';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -138,7 +139,7 @@ export default function DashboardScreen() {
             />
             <StatCard
               label="Balance del mes"
-              value={hidden ? '••••••' : (stats.monthTotal >= 0 ? `+$${stats.monthTotal.toFixed(2)}` : `-$${Math.abs(stats.monthTotal).toFixed(2)}`)}
+              value={formatMoney(stats.monthTotal, { signed: true, hidden })}
               color={stats.monthTotal >= 0 ? colors.success : colors.danger}
               wide
             />
@@ -154,7 +155,7 @@ export default function DashboardScreen() {
                     <Text style={styles.categoryCount}>
                       {item.count} {item.count === 1 ? 'comp.' : 'comps.'}
                     </Text>
-                    <Text style={styles.categoryAmount}>{hidden ? '••••••' : `$${item.total.toFixed(2)}`}</Text>
+                    <Text style={styles.categoryAmount}>{formatMoney(item.total, { hidden })}</Text>
                   </View>
                 </View>
               ))}

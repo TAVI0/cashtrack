@@ -12,16 +12,8 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getSpendByTag, listAllUsedTags, type SpendBreakdown } from '../../lib/receipts';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { colors, chartPalette, chartResidualColor } from '../../lib/theme';
+import { formatMoney } from '../../lib/format';
 import PieChart, { type PieSlice } from '../../components/PieChart';
-
-function formatAmount(value: number, hidden: boolean): string {
-  if (hidden) return '$ •••';
-  const abs = Math.abs(value);
-  return `${value < 0 ? '-' : ''}$ ${abs.toLocaleString('es-AR', {
-    minimumFractionDigits: 0,
-    maximumFractionDigits: 0,
-  })}`;
-}
 
 export default function StatsScreen() {
   const { hidden } = useHideAmounts();
@@ -137,7 +129,7 @@ export default function StatsScreen() {
               data={pieData}
               size={200}
               strokeWidth={30}
-              centerLabel={formatAmount(breakdown!.totalSpend, hidden)}
+              centerLabel={formatMoney(breakdown!.totalSpend, { hidden })}
               centerSubLabel="gastado"
             />
           </View>
@@ -159,7 +151,7 @@ export default function StatsScreen() {
                   </Text>
                   <Text style={styles.legendPct}>{pct.toFixed(0)}%</Text>
                   <Text style={styles.legendValue}>
-                    {formatAmount(slice.total, hidden)}
+                    {formatMoney(slice.total, { hidden })}
                   </Text>
                 </View>
               );
@@ -171,7 +163,7 @@ export default function StatsScreen() {
           <View style={styles.summaryCard}>
             <SummaryRow
               label="Total gastado"
-              value={formatAmount(breakdown!.totalSpend, hidden)}
+              value={formatMoney(breakdown!.totalSpend, { hidden })}
               valueColor={colors.danger}
             />
             <SummaryRow
@@ -181,14 +173,14 @@ export default function StatsScreen() {
             />
             <SummaryRow
               label="Ticket promedio"
-              value={formatAmount(breakdown!.avgSpend, hidden)}
+              value={formatMoney(breakdown!.avgSpend, { hidden })}
               border
             />
             {breakdown!.biggest && (
               <SummaryRow
                 label="Mayor gasto"
                 sublabel={breakdown!.biggest.name ?? 'Sin nombre'}
-                value={formatAmount(breakdown!.biggest.amount, hidden)}
+                value={formatMoney(breakdown!.biggest.amount, { hidden })}
                 valueColor={colors.danger}
                 border
               />
@@ -196,7 +188,7 @@ export default function StatsScreen() {
             {breakdown!.totalIncome > 0 && (
               <SummaryRow
                 label="Ingresos (esta etiqueta)"
-                value={formatAmount(breakdown!.totalIncome, hidden)}
+                value={formatMoney(breakdown!.totalIncome, { hidden })}
                 valueColor={colors.success}
                 border
               />
@@ -223,7 +215,7 @@ export default function StatsScreen() {
                       </Text>
                     </View>
                     <Text style={[styles.summaryValue, { color: colors.danger }]}>
-                      {formatAmount(a.total, hidden)}
+                      {formatMoney(a.total, { hidden })}
                     </Text>
                   </View>
                 ))}
@@ -385,7 +377,7 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.text,
-    width: 96,
+    width: 120,
     textAlign: 'right',
   },
   // Summary

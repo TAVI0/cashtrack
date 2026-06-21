@@ -82,7 +82,11 @@ export default function PieChart({
 
       {(centerLabel || centerSubLabel) && (
         <View style={styles.center} pointerEvents="none">
-          {centerLabel ? <Text style={styles.centerLabel}>{centerLabel}</Text> : null}
+          {centerLabel ? (
+            <Text style={styles.centerLabel} numberOfLines={1} adjustsFontSizeToFit>
+              {centerLabel}
+            </Text>
+          ) : null}
           {centerSubLabel ? <Text style={styles.centerSubLabel}>{centerSubLabel}</Text> : null}
         </View>
       )}
@@ -103,6 +107,8 @@ const styles = StyleSheet.create({
     bottom: 0,
     alignItems: 'center',
     justifyContent: 'center',
+    // Keep the centred text inside the donut hole, clear of the ring.
+    paddingHorizontal: 38,
   },
   centerLabel: {
     fontSize: 18,

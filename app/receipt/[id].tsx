@@ -11,6 +11,7 @@ import {
   StyleSheet,
   Platform,
   Modal,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
@@ -84,7 +85,8 @@ function formatStamp(iso: string): string {
 }
 
 export default function ReceiptDetailScreen() {
-  const { id } = useLocalSearchParams<{ id: string }>();
+  const { id, fromCapture } = useLocalSearchParams<{ id: string; fromCapture?: string }>();
+  const isFromCapture = fromCapture === '1';
   const router = useRouter();
   const navigation = useNavigation();
   const { hidden } = useHideAmounts();
@@ -482,7 +484,20 @@ export default function ReceiptDetailScreen() {
         </TouchableOpacity>
       </Modal>
 
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+      <KeyboardAvoidingView
+        style={styles.kavWrapper}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+        {/* Banner post-captura */}
+        {isFromCapture && (
+          <View style={styles.captureBanner}>
+            <Text style={styles.captureBannerText}>
+              ✅ Comprobante guardado. Revisá los datos y corregí lo que sea necesario antes de confirmar.
+            </Text>
+          </View>
+        )}
+
         {/* Read-only header */}
         <View style={styles.header}>
           <Text style={styles.headerDate}>
@@ -709,14 +724,33 @@ export default function ReceiptDetailScreen() {
           <ActivityIndicator size="small" color={colors.accent} style={{ marginTop: 8 }} />
         )}
       </ScrollView>
+      </KeyboardAvoidingView>
     </>
   );
 }
 
 const styles = StyleSheet.create({
+  kavWrapper: {
+    flex: 1,
+    backgroundColor: colors.bg,
+  },
   scroll: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  captureBanner: {
+    backgroundColor: colors.statusPendingBg,
+    borderWidth: 1,
+    borderColor: colors.statusPendingText,
+    borderRadius: 8,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 16,
+  },
+  captureBannerText: {
+    fontSize: 13,
+    color: colors.statusPendingText,
+    lineHeight: 18,
   },
   content: {
     padding: 20,

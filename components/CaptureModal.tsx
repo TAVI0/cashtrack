@@ -10,11 +10,14 @@ import {
   Alert,
   StyleSheet,
   Platform,
+  KeyboardAvoidingView,
+  ScrollView,
 } from 'react-native';
 import * as ImageManipulator from 'expo-image-manipulator';
 import * as FileSystem from 'expo-file-system/legacy';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
+import { useRouter } from 'expo-router';
 import { colors } from '../lib/theme';
 import { extractReceipt } from '../lib/extractReceipt';
 import { insertReceipt, findRecentDuplicate } from '../lib/receipts';
@@ -39,11 +42,13 @@ async function persistImage(pickerUri: string, id: string): Promise<string> {
 interface ProcessOutcome {
   uri: string;
   ok: boolean;
+  id?: string;
   status?: 'pending' | 'confirmed' | 'ignored';
   error?: string;
 }
 
 export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }: Props) {
+  const router = useRouter();
   const uris = pickedUris ?? [];
   const total = uris.length;
 
@@ -121,12 +126,12 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       const fileId = uuidv4();
       const persistedUri = await persistImage(uri, fileId);
 
-      const { status } = await insertReceipt(extracted, {
+      const { id, status } = await insertReceipt(extracted, {
         imageUri: persistedUri,
         description: note.trim() || undefined,
         tags,
       });
-      return { uri, ok: true, status };
+      return { uri, ok: true, id, status };
     } catch (err) {
       return { uri, ok: false, error: (err as Error).message };
     }
@@ -151,32 +156,33 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     const confirmedCount = outcomes.filter((o) => o.status === 'confirmed').length;
     const pendingCount = outcomes.filter((o) => o.status === 'pending').length;
 
-    let summary: string;
-    if (uris.length === 1) {
-      const o = outcomes[0];
-      if (o.ok) {
-        summary =
-          o.status === 'confirmed'
-            ? 'Comprobante guardado y confirmado automáticamente.'
-            : 'Comprobante guardado. Necesita revisión manual.';
-      } else {
-        summary = `No se pudo procesar: ${o.error}`;
-      }
-    } else {
-      const lines = [
-        `Procesados ${okCount} de ${uris.length}.`,
-        `${confirmedCount} confirmados, ${pendingCount} pendientes.`,
-      ];
-      if (failCount > 0) lines.push(`${failCount} con error.`);
-      summary = lines.join('\n');
-    }
-
     setLoading(false);
     setProgress(null);
-    Alert.alert(uris.length === 1 ? 'Listo' : 'Procesamiento finalizado', summary);
     setNotes([]);
     setTagsByImage([]);
     setCurrentIndex(0);
+
+    // Single-image: navegar al detalle para que el usuario revise/corrija antes de dar por listo.
+    if (uris.length === 1) {
+      const o = outcomes[0];
+      if (o.ok && o.id) {
+        onSuccess();
+        router.push({ pathname: '/receipt/[id]', params: { id: o.id, fromCapture: '1' } });
+        return;
+      } else {
+        Alert.alert('Error al procesar', o.error ?? 'No se pudo procesar el comprobante.');
+        onSuccess();
+        return;
+      }
+    }
+
+    // Multi-imagen: resumen y volver al listado.
+    const lines = [
+      `Procesados ${okCount} de ${uris.length}.`,
+      `${confirmedCount} confirmados, ${pendingCount} pendientes.`,
+    ];
+    if (failCount > 0) lines.push(`${failCount} con error.`);
+    Alert.alert('Procesamiento finalizado', lines.join('\n'));
     onSuccess();
   }
 
@@ -198,95 +204,104 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       animationType="slide"
       onRequestClose={loading ? () => null : handleDiscard}
     >
-      <View style={styles.backdrop}>
+      <KeyboardAvoidingView
+        style={styles.backdrop}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      >
         <View style={styles.sheet}>
           <Text style={styles.title}>
             {showNav ? `Comprobante ${currentIndex + 1} de ${total}` : 'Vista previa'}
           </Text>
 
-          <View style={styles.previewRow}>
-            {showNav && (
-              <TouchableOpacity
-                style={[styles.navBtn, currentIndex === 0 && styles.navBtnDisabled]}
-                onPress={goPrev}
-                disabled={currentIndex === 0 || loading}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.navBtnText}>‹</Text>
-              </TouchableOpacity>
-            )}
+          <ScrollView
+            keyboardShouldPersistTaps="handled"
+            showsVerticalScrollIndicator={false}
+            contentContainerStyle={styles.sheetScroll}
+          >
+            <View style={styles.previewRow}>
+              {showNav && (
+                <TouchableOpacity
+                  style={[styles.navBtn, currentIndex === 0 && styles.navBtnDisabled]}
+                  onPress={goPrev}
+                  disabled={currentIndex === 0 || loading}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.navBtnText}>‹</Text>
+                </TouchableOpacity>
+              )}
 
-            {currentUri && (
-              <Image
-                source={{ uri: currentUri }}
-                style={styles.preview}
-                resizeMode="contain"
-              />
-            )}
+              {currentUri && (
+                <Image
+                  source={{ uri: currentUri }}
+                  style={styles.preview}
+                  resizeMode="contain"
+                />
+              )}
 
-            {showNav && (
-              <TouchableOpacity
-                style={[styles.navBtn, currentIndex === total - 1 && styles.navBtnDisabled]}
-                onPress={goNext}
-                disabled={currentIndex === total - 1 || loading}
-                activeOpacity={0.7}
-              >
-                <Text style={styles.navBtnText}>›</Text>
-              </TouchableOpacity>
-            )}
-          </View>
-
-          <Text style={styles.noteLabel}>Etiquetas</Text>
-          <TagPicker
-            selected={tagsByImage[currentIndex] ?? []}
-            onChange={(t) => updateTagsAt(currentIndex, t)}
-          />
-
-          <Text style={styles.noteLabel}>Nota</Text>
-          <TextInput
-            style={styles.noteInput}
-            value={notes[currentIndex] ?? ''}
-            onChangeText={(v) => updateNoteAt(currentIndex, v)}
-            placeholder="Notas opcionales…"
-            placeholderTextColor={colors.textMuted}
-            multiline
-            numberOfLines={Platform.OS === 'ios' ? undefined : 3}
-            textAlignVertical="top"
-            editable={!loading}
-          />
-
-          {loading ? (
-            <View style={styles.loadingRow}>
-              <ActivityIndicator size="large" color={colors.accent} />
-              <Text style={styles.loadingText}>
-                {progress
-                  ? `Procesando ${progress.done + 1} de ${progress.total}…`
-                  : 'Analizando comprobante…'}
-              </Text>
+              {showNav && (
+                <TouchableOpacity
+                  style={[styles.navBtn, currentIndex === total - 1 && styles.navBtnDisabled]}
+                  onPress={goNext}
+                  disabled={currentIndex === total - 1 || loading}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.navBtnText}>›</Text>
+                </TouchableOpacity>
+              )}
             </View>
-          ) : null}
 
-          <TouchableOpacity
-            style={[styles.btnProcess, loading && styles.btnDisabled]}
-            onPress={handleProcessAll}
-            disabled={loading}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.btnProcessText}>
-              {total > 1 ? `Procesar ${total} comprobantes` : 'Procesar comprobante'}
-            </Text>
-          </TouchableOpacity>
+            <Text style={styles.noteLabel}>Etiquetas</Text>
+            <TagPicker
+              selected={tagsByImage[currentIndex] ?? []}
+              onChange={(t) => updateTagsAt(currentIndex, t)}
+            />
 
-          <TouchableOpacity
-            style={[styles.btnDiscard, loading && styles.btnDisabled]}
-            onPress={handleDiscard}
-            disabled={loading}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.btnDiscardText}>Descartar</Text>
-          </TouchableOpacity>
+            <Text style={styles.noteLabel}>Nota</Text>
+            <TextInput
+              style={styles.noteInput}
+              value={notes[currentIndex] ?? ''}
+              onChangeText={(v) => updateNoteAt(currentIndex, v)}
+              placeholder="Notas opcionales…"
+              placeholderTextColor={colors.textMuted}
+              multiline
+              numberOfLines={Platform.OS === 'ios' ? undefined : 3}
+              textAlignVertical="top"
+              editable={!loading}
+            />
+
+            {loading ? (
+              <View style={styles.loadingRow}>
+                <ActivityIndicator size="large" color={colors.accent} />
+                <Text style={styles.loadingText}>
+                  {progress
+                    ? `Procesando ${progress.done + 1} de ${progress.total}…`
+                    : 'Analizando comprobante…'}
+                </Text>
+              </View>
+            ) : null}
+
+            <TouchableOpacity
+              style={[styles.btnProcess, loading && styles.btnDisabled]}
+              onPress={handleProcessAll}
+              disabled={loading}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.btnProcessText}>
+                {total > 1 ? `Procesar ${total} comprobantes` : 'Procesar comprobante'}
+              </Text>
+            </TouchableOpacity>
+
+            <TouchableOpacity
+              style={[styles.btnDiscard, loading && styles.btnDisabled]}
+              onPress={handleDiscard}
+              disabled={loading}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.btnDiscardText}>Descartar</Text>
+            </TouchableOpacity>
+          </ScrollView>
         </View>
-      </View>
+      </KeyboardAvoidingView>
     </Modal>
   );
 }
@@ -303,11 +318,15 @@ const styles = StyleSheet.create({
     borderTopRightRadius: 16,
     padding: 20,
     paddingBottom: 36,
-    gap: 12,
     borderTopWidth: 1,
     borderLeftWidth: 1,
     borderRightWidth: 1,
     borderColor: colors.border,
+    maxHeight: '90%',
+  },
+  sheetScroll: {
+    gap: 12,
+    paddingBottom: 4,
   },
   title: {
     fontSize: 17,

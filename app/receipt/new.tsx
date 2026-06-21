@@ -8,6 +8,8 @@ import {
   Alert,
   ActivityIndicator,
   StyleSheet,
+  Platform,
+  KeyboardAvoidingView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { createManualReceipt } from '../../lib/receipts';
@@ -54,7 +56,11 @@ export default function NewReceiptScreen() {
   }
 
   return (
-    <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
+    <KeyboardAvoidingView
+      style={styles.kavWrapper}
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+    >
+    <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
         <Text style={styles.title}>Nuevo comprobante</Text>
         <Text style={styles.subtitle}>Ingresá los datos manualmente</Text>
@@ -154,13 +160,17 @@ export default function NewReceiptScreen() {
         </TouchableOpacity>
       </View>
     </ScrollView>
+    </KeyboardAvoidingView>
   );
 }
 
 const styles = StyleSheet.create({
-  scroll: {
+  kavWrapper: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  scroll: {
+    flex: 1,
   },
   content: {
     padding: 20,

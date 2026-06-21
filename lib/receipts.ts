@@ -567,9 +567,9 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
 export interface SpendSlice {
   /** Tag name as displayed, or the residual bucket label. */
   label: string;
-  /** Attributed spend (absolute ARS). For multi-tag receipts this is a share. */
+  /** Attributed spend (absolute ARS). Full amount per receipt (not split). */
   total: number;
-  /** How many receipts contributed to this slice (whole receipts, not shares). */
+  /** How many receipts contributed to this slice. */
   count: number;
   /** True when this is the residual "Sin (otra) etiqueta" bucket. */
   residual: boolean;
@@ -610,17 +610,19 @@ const isIncomeType = (pt: string | null): boolean =>
 /**
  * Aggregates spend by tag. PURE — no DB, fully testable.
  *
- * Attribution model (deliberate, so the pie partitions a real whole):
+ * Attribution model (FULL attribution — each tag gets the full amount):
  *  - Only "spend" receipts feed the pie (payment_type NOT ingreso/devolucion);
  *    absolute amounts are used.
- *  - When `filterTag` is set, only receipts carrying that tag count, and each
- *    receipt's amount is split EQUALLY among its OTHER tags. Receipts with no
- *    other tag fall into the "Sin otra etiqueta" residual bucket.
- *  - When `filterTag` is null (global view), each receipt's amount is split
- *    equally among ALL its tags; untagged receipts go to "Sin etiqueta".
+ *  - When `filterTag` is set, only receipts carrying that tag count, and EACH
+ *    of the receipt's OTHER tags gets the FULL amount. Receipts with no other
+ *    tag fall into the "Sin otra etiqueta" residual bucket.
+ *  - When `filterTag` is null (global view), ALL of the receipt's tags each
+ *    get the FULL amount; untagged receipts go to "Sin etiqueta".
  *
- * Equal-split guarantees the slice totals sum to `totalSpend` exactly.
+ * `totalSpend` counts each receipt ONCE (real total). Slice totals may exceed
+ * totalSpend when a receipt has multiple tags.
  * Tag matching/grouping is case-insensitive; the first-seen casing is shown.
+ * An optional `monthFilter` ('YYYY-MM') limits rows to that month (via created_at).
  */
 export function aggregateSpendByTag(
   rows: Array<{
@@ -629,8 +631,10 @@ export function aggregateSpendByTag(
     payment_type: string | null;
     counterparty_name: string | null;
     counterparty_alias: string | null;
+    created_at?: string;
   }>,
   filterTag: string | null,
+  monthFilter?: string,
 ): SpendBreakdown {
   const norm = (s: string) => s.trim().toLowerCase();
   const filterNorm = filterTag ? norm(filterTag) : null;
@@ -661,6 +665,11 @@ export function aggregateSpendByTag(
   let biggest: { name: string | null; amount: number } | null = null;
 
   for (const row of rows) {
+    // Month filter: skip rows outside the requested month.
+    if (monthFilter && row.created_at) {
+      if (row.created_at.slice(0, 7) !== monthFilter) continue;
+    }
+
     const tags = row.tags ?? [];
     if (filterNorm && !tags.some((t) => norm(t) === filterNorm)) continue;
 
@@ -697,7 +706,8 @@ export function aggregateSpendByTag(
       }
     }
 
-    // Buckets = (other tags) when filtering, else (all tags). Dedupe case-insensitively.
+    // FULL ATTRIBUTION: each bucket gets the FULL abs amount (not divided).
+    // Buckets = other tags when filtering, all tags when global view.
     const seen = new Set<string>();
     const buckets: Array<{ key: string; label: string }> = [];
     for (const raw of tags) {
@@ -713,8 +723,7 @@ export function aggregateSpendByTag(
     if (buckets.length === 0) {
       bump(' residual', residualLabel, abs);
     } else {
-      const share = abs / buckets.length;
-      for (const b of buckets) bump(b.key, b.label, share);
+      for (const b of buckets) bump(b.key, b.label, abs);
     }
   }
 
@@ -750,8 +759,12 @@ export function aggregateSpendByTag(
 /**
  * DB-backed wrapper around aggregateSpendByTag. Reads all non-ignored receipts
  * and groups them. `filterTag = null` → global per-tag view.
+ * `monthFilter` ('YYYY-MM') limits to a specific month.
  */
-export async function getSpendByTag(filterTag: string | null): Promise<SpendBreakdown> {
+export async function getSpendByTag(
+  filterTag: string | null,
+  monthFilter?: string,
+): Promise<SpendBreakdown> {
   const db = await getDb();
   const rows = await db.getAllAsync<{
     tags: string | null;
@@ -759,8 +772,9 @@ export async function getSpendByTag(filterTag: string | null): Promise<SpendBrea
     payment_type: string | null;
     counterparty_name: string | null;
     counterparty_alias: string | null;
+    created_at: string | null;
   }>(
-    `SELECT tags, amount, payment_type, counterparty_name, counterparty_alias
+    `SELECT tags, amount, payment_type, counterparty_name, counterparty_alias, created_at
      FROM receipts
      WHERE status != 'ignored'`,
     [],
@@ -771,8 +785,25 @@ export async function getSpendByTag(filterTag: string | null): Promise<SpendBrea
     payment_type: r.payment_type,
     counterparty_name: r.counterparty_name,
     counterparty_alias: r.counterparty_alias,
+    created_at: r.created_at ?? undefined,
   }));
-  return aggregateSpendByTag(parsed, filterTag);
+  return aggregateSpendByTag(parsed, filterTag, monthFilter);
+}
+
+/**
+ * Returns distinct 'YYYY-MM' months from non-ignored receipts, sorted DESC.
+ * Useful for populating a month selector in the stats screen.
+ */
+export async function listAvailableMonths(): Promise<string[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ month: string }>(
+    `SELECT DISTINCT substr(created_at, 1, 7) as month
+     FROM receipts
+     WHERE status != 'ignored'
+     ORDER BY month DESC`,
+    [],
+  );
+  return rows.map((r) => r.month);
 }
 
 // ---------------------------------------------------------------------------

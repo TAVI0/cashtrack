@@ -88,6 +88,7 @@ type Row = {
   payment_type: string | null;
   counterparty_name: string | null;
   counterparty_alias: string | null;
+  created_at?: string;
 };
 
 const row = (
@@ -96,14 +97,15 @@ const row = (
   payment_type: string | null = 'egreso',
   counterparty_name: string | null = null,
   counterparty_alias: string | null = null,
-): Row => ({ tags, amount, payment_type, counterparty_name, counterparty_alias });
+  created_at?: string,
+): Row => ({ tags, amount, payment_type, counterparty_name, counterparty_alias, created_at });
 
 describe('aggregateSpendByTag', () => {
-  it('filters by tag and buckets co-tags; solo-tag receipts go to residual', () => {
+  it('filters by tag and buckets co-tags (full attribution); solo-tag receipts go to residual', () => {
     const rows: Row[] = [
       row(['transporte'], 1000), // → "Sin otra etiqueta"
-      row(['transporte', 'ocio'], 500), // → ocio
-      row(['transporte', 'salud'], 300), // → salud
+      row(['transporte', 'ocio'], 500), // → ocio gets FULL 500
+      row(['transporte', 'salud'], 300), // → salud gets FULL 300
       row(['otra'], 999), // not matched, ignored
     ];
     const r = aggregateSpendByTag(rows, 'transporte');
@@ -114,18 +116,17 @@ describe('aggregateSpendByTag', () => {
     expect(byLabel['ocio']).toBe(500);
     expect(byLabel['salud']).toBe(300);
     expect(byLabel['Sin otra etiqueta']).toBe(1000);
-    // Slices sum to the true total (equal-split keeps the pie honest).
-    expect(r.slices.reduce((s, x) => s + x.total, 0)).toBe(1800);
     // Residual bucket is always last.
     expect(r.slices[r.slices.length - 1].residual).toBe(true);
   });
 
-  it('splits a receipt equally across multiple secondary tags', () => {
+  it('gives FULL amount to each secondary tag (full attribution model)', () => {
     const rows: Row[] = [row(['transporte', 'ocio', 'salud'], 900)];
     const r = aggregateSpendByTag(rows, 'transporte');
     const byLabel = Object.fromEntries(r.slices.map((s) => [s.label, s.total]));
-    expect(byLabel['ocio']).toBe(450);
-    expect(byLabel['salud']).toBe(450);
+    // Each co-tag gets the FULL 900 (not 450 each as in equal-split)
+    expect(byLabel['ocio']).toBe(900);
+    expect(byLabel['salud']).toBe(900);
     expect(r.totalSpend).toBe(900);
   });
 
@@ -148,17 +149,44 @@ describe('aggregateSpendByTag', () => {
     expect(r.slices.some((s) => s.label === 'Ocio')).toBe(true);
   });
 
-  it('global view (null filter) splits each receipt across all its tags', () => {
+  it('global view (null filter) gives FULL amount to each tag (full attribution)', () => {
     const rows: Row[] = [
       row(['comida', 'super'], 200),
       row([], 100),
     ];
     const r = aggregateSpendByTag(rows, null);
     const byLabel = Object.fromEntries(r.slices.map((s) => [s.label, s.total]));
-    expect(byLabel['comida']).toBe(100);
-    expect(byLabel['super']).toBe(100);
+    // Each tag gets the FULL 200, not 100 each
+    expect(byLabel['comida']).toBe(200);
+    expect(byLabel['super']).toBe(200);
     expect(byLabel['Sin etiqueta']).toBe(100);
-    expect(r.totalSpend).toBe(300);
+    expect(r.totalSpend).toBe(300); // real total counts each receipt once
+  });
+
+  it('global vs filtered consistency: $1000 [ocio,entretenido]', () => {
+    const rows: Row[] = [row(['ocio', 'entretenido'], 1000)];
+    const global = aggregateSpendByTag(rows, null);
+    const filtered = aggregateSpendByTag(rows, 'entretenido');
+
+    const globalByLabel = Object.fromEntries(global.slices.map((s) => [s.label, s.total]));
+    expect(globalByLabel['ocio']).toBe(1000);
+    expect(globalByLabel['entretenido']).toBe(1000);
+    expect(global.totalSpend).toBe(1000);
+
+    const filteredByLabel = Object.fromEntries(filtered.slices.map((s) => [s.label, s.total]));
+    expect(filteredByLabel['ocio']).toBe(1000);
+    expect(filtered.totalSpend).toBe(1000);
+  });
+
+  it('monthFilter skips rows from other months', () => {
+    const rows: Row[] = [
+      row(['comida'], 500, 'egreso', null, null, '2026-05-15T10:00:00.000Z'),
+      row(['comida'], 800, 'egreso', null, null, '2026-06-10T10:00:00.000Z'),
+      row(['comida'], 300, 'egreso', null, null, '2026-06-20T10:00:00.000Z'),
+    ];
+    const r = aggregateSpendByTag(rows, null, '2026-06');
+    expect(r.totalSpend).toBe(1100); // only june rows
+    expect(r.spendCount).toBe(2);
   });
 
   it('ranks top destinations by full (unsplit) amount, alias preferred over name', () => {

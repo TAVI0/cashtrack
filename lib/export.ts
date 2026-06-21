@@ -6,7 +6,11 @@
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
 import { listReceiptsForExport } from './receipts';
+import { getDb, DB_NAME } from './db';
 import type { Status, Receipt } from './types';
+
+const SQLITE_DIR = `${FileSystem.documentDirectory}SQLite/`;
+const DB_PATH = `${SQLITE_DIR}${DB_NAME}`;
 
 const CSV_COLUMNS: Array<keyof Receipt> = [
   'id',
@@ -72,5 +76,44 @@ export async function shareReceiptsCsv(opts: {
     mimeType: 'text/csv',
     dialogTitle: 'Exportar comprobantes',
     UTI: 'public.comma-separated-values-text',
+  });
+}
+
+// ---------------------------------------------------------------------------
+// Full database backup (.db) — el par sin pérdida del import de base SQLite.
+// ---------------------------------------------------------------------------
+
+/**
+ * Exporta la base SQLite COMPLETA como archivo `.db` y abre el share sheet.
+ * Es el backup real (todas las tablas y columnas), y el archivo resultante
+ * es exactamente lo que `importDatabase()` espera para restaurar.
+ *
+ * Importante: la base corre en modo WAL, así que hacemos un checkpoint
+ * (TRUNCATE) para volcar el sidecar `-wal` al archivo principal antes de
+ * copiarlo. Sin esto, el backup podría quedar sin las escrituras recientes.
+ */
+export async function shareDatabaseBackup(): Promise<void> {
+  const db = await getDb();
+  await db.execAsync('PRAGMA wal_checkpoint(TRUNCATE);');
+
+  const info = await FileSystem.getInfoAsync(DB_PATH);
+  if (!info.exists) {
+    throw new Error('No se encontró la base de datos para exportar.');
+  }
+
+  const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
+  const dest = `${FileSystem.cacheDirectory}cashtrack-backup-${timestamp}.db`;
+  await FileSystem.deleteAsync(dest, { idempotent: true });
+  await FileSystem.copyAsync({ from: DB_PATH, to: dest });
+
+  const available = await Sharing.isAvailableAsync();
+  if (!available) {
+    throw new Error('La función de compartir no está disponible en este dispositivo.');
+  }
+
+  await Sharing.shareAsync(dest, {
+    mimeType: 'application/octet-stream',
+    dialogTitle: 'Exportar base de datos (backup)',
+    UTI: 'public.database',
   });
 }

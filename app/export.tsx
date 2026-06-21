@@ -44,9 +44,11 @@ export default function ExportScreen() {
   return (
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content}>
       <View style={styles.header}>
-        <Text style={styles.title}>Exportar comprobantes</Text>
+        <Text style={styles.title}>Exportar a CSV (Excel)</Text>
         <Text style={styles.subtitle}>
-          Generá un archivo CSV con tus comprobantes y compartilo.
+          Generá una planilla con tus comprobantes para abrir en Excel o Sheets.
+          Es una vista parcial: para respaldar o restaurar tus datos usá
+          «Exportar base de datos» en Ajustes.
         </Text>
       </View>
 

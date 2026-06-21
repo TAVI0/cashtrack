@@ -16,6 +16,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { importDatabase } from '../../lib/importDb';
+import { shareDatabaseBackup } from '../../lib/export';
 import { Ionicons } from '@expo/vector-icons';
 import {
   listTags,
@@ -426,6 +427,18 @@ function PrivacySection() {
 function DataSection() {
   const router = useRouter();
   const [importing, setImporting] = useState(false);
+  const [exporting, setExporting] = useState(false);
+
+  async function handleBackup() {
+    setExporting(true);
+    try {
+      await shareDatabaseBackup();
+    } catch (err) {
+      Alert.alert('Error al exportar', (err as Error).message);
+    } finally {
+      setExporting(false);
+    }
+  }
 
   function handleImport() {
     Alert.alert(
@@ -459,26 +472,53 @@ function DataSection() {
   return (
     <View style={styles.section}>
       <Text style={styles.sectionTitle}>Datos</Text>
+
+      {/* Par de backup sin pérdida: exportar e importar usan el mismo .db */}
       <TouchableOpacity
         style={styles.row}
-        onPress={() => router.push('/export')}
+        onPress={handleBackup}
         activeOpacity={0.7}
+        disabled={exporting}
       >
-        <Text style={[styles.rowText, { flex: 1 }]}>⤓  Exportar CSV</Text>
-        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowText}>⤓  Exportar base de datos (backup)</Text>
+          <Text style={styles.rowSubtext}>Archivo .db completo — sirve para restaurar.</Text>
+        </View>
+        {exporting ? (
+          <ActivityIndicator size="small" color={colors.textMuted} />
+        ) : (
+          <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
+        )}
       </TouchableOpacity>
+
       <TouchableOpacity
-        style={[styles.row, { borderBottomWidth: 0 }]}
+        style={styles.row}
         onPress={handleImport}
         activeOpacity={0.7}
         disabled={importing}
       >
-        <Text style={[styles.rowText, { flex: 1 }]}>⤒  Importar base de datos</Text>
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowText}>⤒  Importar base de datos</Text>
+          <Text style={styles.rowSubtext}>Restaurá desde un backup .db.</Text>
+        </View>
         {importing ? (
           <ActivityIndicator size="small" color={colors.textMuted} />
         ) : (
           <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
         )}
+      </TouchableOpacity>
+
+      {/* CSV: vista para planilla, NO es un backup */}
+      <TouchableOpacity
+        style={[styles.row, { borderBottomWidth: 0 }]}
+        onPress={() => router.push('/export')}
+        activeOpacity={0.7}
+      >
+        <View style={{ flex: 1 }}>
+          <Text style={styles.rowText}>⤓  Exportar a CSV (Excel)</Text>
+          <Text style={styles.rowSubtext}>Para abrir en planilla. No restaura datos.</Text>
+        </View>
+        <Ionicons name="chevron-forward" size={18} color={colors.textMuted} />
       </TouchableOpacity>
     </View>
   );

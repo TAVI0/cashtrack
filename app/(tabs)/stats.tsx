@@ -13,12 +13,20 @@ import {
   getSpendByTag,
   listAllUsedTags,
   listAvailableMonths,
+  getMonthlyTrend,
   type SpendBreakdown,
+  type MonthTrend,
 } from '../../lib/receipts';
+import { listBudgets, type Budget } from '../../lib/budgetsRepo';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { colors, chartPalette, chartResidualColor } from '../../lib/theme';
 import { formatMoney } from '../../lib/format';
 import PieChart, { type PieSlice } from '../../components/PieChart';
+
+function currentMonth(): string {
+  const d = new Date();
+  return `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, '0')}`;
+}
 
 const ES_MONTHS = [
   'enero', 'febrero', 'marzo', 'abril', 'mayo', 'junio',
@@ -41,6 +49,9 @@ export default function StatsScreen() {
   const [selectedTag, setSelectedTag] = useState<string | null>(null);
   const [selectedMonth, setSelectedMonth] = useState<string | null>(null);
   const [breakdown, setBreakdown] = useState<SpendBreakdown | null>(null);
+  const [monthlyTrend, setMonthlyTrend] = useState<MonthTrend[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [monthSpendByTag, setMonthSpendByTag] = useState<Record<string, number>>({});
   const [reloadToken, setReloadToken] = useState(0);
 
   // Refresh everything whenever the screen regains focus.
@@ -50,15 +61,26 @@ export default function StatsScreen() {
     }, []),
   );
 
-  // Tag and month lists (independent of selection).
+  // Overview data independent of the tag/month selection: tag list, month list,
+  // monthly trend, budgets, and current-month spend per tag (for budget bars).
   useEffect(() => {
     let active = true;
-    Promise.all([listAllUsedTags(), listAvailableMonths()])
-      .then(([tags, months]) => {
-        if (active) {
-          setUsedTags(tags);
-          setAvailableMonths(months);
-        }
+    Promise.all([
+      listAllUsedTags(),
+      listAvailableMonths(),
+      getMonthlyTrend(6),
+      listBudgets(),
+      getSpendByTag(null, currentMonth()),
+    ])
+      .then(([tags, months, trend, bdg, monthBreakdown]) => {
+        if (!active) return;
+        setUsedTags(tags);
+        setAvailableMonths(months);
+        setMonthlyTrend(trend);
+        setBudgets(bdg);
+        const map: Record<string, number> = {};
+        for (const s of monthBreakdown.slices) map[s.label.toLowerCase()] = s.total;
+        setMonthSpendByTag(map);
       })
       .catch(() => null);
     return () => {
@@ -276,6 +298,84 @@ export default function StatsScreen() {
             )}
           </>
         )}
+
+        {/* Monthly trend (income vs expense) — independent of the filters */}
+        {!loading && monthlyTrend.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Tendencia mensual</Text>
+            <View style={styles.summaryCard}>
+              {(() => {
+                const maxTrend = Math.max(
+                  ...monthlyTrend.flatMap((t) => [t.income, t.expense]),
+                  1,
+                );
+                return monthlyTrend.map((t, i) => (
+                  <View key={t.month} style={[styles.trendMonth, i > 0 && styles.summaryRowBorder]}>
+                    <Text style={styles.trendMonthLabel}>{monthLabel(t.month)}</Text>
+                    <View style={styles.trendBarRow}>
+                      <View style={styles.trendTrack}>
+                        <View
+                          style={[
+                            styles.trendFill,
+                            { width: `${Math.max((t.income / maxTrend) * 100, t.income > 0 ? 2 : 0)}%`, backgroundColor: colors.success },
+                          ]}
+                        />
+                      </View>
+                      <Text style={[styles.trendVal, { color: colors.success }]} numberOfLines={1}>
+                        {formatMoney(t.income, { hidden })}
+                      </Text>
+                    </View>
+                    <View style={styles.trendBarRow}>
+                      <View style={styles.trendTrack}>
+                        <View
+                          style={[
+                            styles.trendFill,
+                            { width: `${Math.max((t.expense / maxTrend) * 100, t.expense > 0 ? 2 : 0)}%`, backgroundColor: colors.danger },
+                          ]}
+                        />
+                      </View>
+                      <Text style={[styles.trendVal, { color: colors.danger }]} numberOfLines={1}>
+                        {formatMoney(t.expense, { hidden })}
+                      </Text>
+                    </View>
+                  </View>
+                ));
+              })()}
+            </View>
+          </>
+        )}
+
+        {/* Budgets (current month) — independent of the filters */}
+        {!loading && budgets.length > 0 && (
+          <>
+            <Text style={styles.sectionTitle}>Presupuestos (este mes)</Text>
+            <View style={styles.summaryCard}>
+              {budgets.map((b, i) => {
+                const spent = monthSpendByTag[b.tag_name.toLowerCase()] ?? 0;
+                const ratio = b.amount > 0 ? spent / b.amount : 0;
+                const over = ratio > 1;
+                return (
+                  <View key={b.id} style={[styles.budgetRow, i > 0 && styles.summaryRowBorder]}>
+                    <View style={styles.budgetHead}>
+                      <Text style={styles.budgetTag} numberOfLines={1}>{b.tag_name}</Text>
+                      <Text style={[styles.budgetAmt, over && { color: colors.danger }]} numberOfLines={1}>
+                        {formatMoney(spent, { hidden })} / {formatMoney(b.amount, { hidden })}
+                      </Text>
+                    </View>
+                    <View style={styles.budgetTrack}>
+                      <View
+                        style={[
+                          styles.budgetFill,
+                          { width: `${Math.min(ratio * 100, 100)}%`, backgroundColor: over ? colors.danger : colors.accent },
+                        ]}
+                      />
+                    </View>
+                  </View>
+                );
+              })}
+            </View>
+          </>
+        )}
       </ScrollView>
     </View>
   );
@@ -477,5 +577,70 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
+  },
+  // Monthly trend
+  trendMonth: {
+    padding: 16,
+    gap: 6,
+  },
+  trendMonthLabel: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+    marginBottom: 2,
+  },
+  trendBarRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+  },
+  trendTrack: {
+    flex: 1,
+    height: 10,
+    backgroundColor: colors.bgInput,
+    borderRadius: 5,
+    overflow: 'hidden',
+  },
+  trendFill: {
+    height: '100%',
+    borderRadius: 5,
+  },
+  trendVal: {
+    fontSize: 12,
+    fontWeight: '600',
+    width: 110,
+    textAlign: 'right',
+  },
+  // Budgets
+  budgetRow: {
+    padding: 16,
+    gap: 8,
+  },
+  budgetHead: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 8,
+  },
+  budgetTag: {
+    flex: 1,
+    fontSize: 15,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  budgetAmt: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  budgetTrack: {
+    height: 10,
+    backgroundColor: colors.bgInput,
+    borderRadius: 5,
+    overflow: 'hidden',
+  },
+  budgetFill: {
+    height: '100%',
+    borderRadius: 5,
   },
 });

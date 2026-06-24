@@ -2,7 +2,7 @@
 jest.mock('../db', () => ({ getDb: jest.fn() }));
 jest.mock('../tagsRepo', () => ({ findTagByName: jest.fn() }));
 
-import { decideStatus, aggregateSpendByTag } from '../receipts';
+import { decideStatus, aggregateSpendByTag, aggregateMonthlyTrend } from '../receipts';
 
 // ---------------------------------------------------------------------------
 // decideStatus — 8 pure function cases (no DB required)
@@ -208,5 +208,40 @@ describe('aggregateSpendByTag', () => {
     const r = aggregateSpendByTag(rows, 'x');
     expect(r.biggest).toEqual({ name: 'grande', amount: 9000 });
     expect(r.avgSpend).toBe(4550);
+  });
+});
+
+// ---------------------------------------------------------------------------
+// aggregateMonthlyTrend — pure income/expense per month (no DB)
+// ---------------------------------------------------------------------------
+
+describe('aggregateMonthlyTrend', () => {
+  const tr = (created_at: string | null, amount: number | null, payment_type: string | null) =>
+    ({ created_at, amount, payment_type });
+
+  it('splits income vs expense per month, ascending', () => {
+    const rows = [
+      tr('2026-05-10T10:00:00.000Z', 1000, 'ingreso'),
+      tr('2026-05-12T10:00:00.000Z', 300, 'egreso'),
+      tr('2026-06-01T10:00:00.000Z', 500, 'egreso'),
+      tr('2026-06-02T10:00:00.000Z', 200, 'devolucion'),
+    ];
+    expect(aggregateMonthlyTrend(rows, 6)).toEqual([
+      { month: '2026-05', income: 1000, expense: 300 },
+      { month: '2026-06', income: 200, expense: 500 },
+    ]);
+  });
+
+  it('keeps only the last N months', () => {
+    const rows = [
+      tr('2026-01-01T00:00:00.000Z', 1, 'egreso'),
+      tr('2026-02-01T00:00:00.000Z', 1, 'egreso'),
+      tr('2026-03-01T00:00:00.000Z', 1, 'egreso'),
+    ];
+    expect(aggregateMonthlyTrend(rows, 2).map((m) => m.month)).toEqual(['2026-02', '2026-03']);
+  });
+
+  it('ignores rows without created_at', () => {
+    expect(aggregateMonthlyTrend([tr(null, 5, 'egreso')], 6)).toEqual([]);
   });
 });

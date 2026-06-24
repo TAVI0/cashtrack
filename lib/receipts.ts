@@ -807,6 +807,60 @@ export async function listAvailableMonths(): Promise<string[]> {
 }
 
 // ---------------------------------------------------------------------------
+// Monthly trend (income vs expense) — bar chart source
+// ---------------------------------------------------------------------------
+
+export interface MonthTrend {
+  /** 'YYYY-MM'. */
+  month: string;
+  /** Sum of ingreso/devolucion amounts (absolute). */
+  income: number;
+  /** Sum of egreso/ajuste amounts (absolute). */
+  expense: number;
+}
+
+/**
+ * Aggregates income vs expense per calendar month. PURE — no DB, testable.
+ * Income = ingreso/devolucion; expense = everything else (egreso/ajuste/null).
+ * Both are absolute sums. Returns the LAST `months` months that have data,
+ * sorted ascending (oldest → newest) for left-to-right bar rendering.
+ */
+export function aggregateMonthlyTrend(
+  rows: Array<{ created_at: string | null; amount: number | null; payment_type: string | null }>,
+  months: number,
+): MonthTrend[] {
+  const byMonth = new Map<string, { income: number; expense: number }>();
+  for (const row of rows) {
+    if (!row.created_at) continue;
+    const month = row.created_at.slice(0, 7);
+    if (month.length !== 7) continue;
+    const abs = Math.abs(row.amount ?? 0);
+    const entry = byMonth.get(month) ?? { income: 0, expense: 0 };
+    if (isIncomeType(row.payment_type)) entry.income += abs;
+    else entry.expense += abs;
+    byMonth.set(month, entry);
+  }
+
+  return Array.from(byMonth.entries())
+    .map(([month, v]) => ({ month, income: v.income, expense: v.expense }))
+    .sort((a, b) => (a.month < b.month ? -1 : a.month > b.month ? 1 : 0))
+    .slice(-months);
+}
+
+/**
+ * DB wrapper for aggregateMonthlyTrend. Reads non-ignored receipts and returns
+ * the last `months` months of income/expense totals (ascending).
+ */
+export async function getMonthlyTrend(months: number): Promise<MonthTrend[]> {
+  const db = await getDb();
+  const rows = await db.getAllAsync<{ created_at: string | null; amount: number | null; payment_type: string | null }>(
+    `SELECT created_at, amount, payment_type FROM receipts WHERE status != 'ignored'`,
+    [],
+  );
+  return aggregateMonthlyTrend(rows, months);
+}
+
+// ---------------------------------------------------------------------------
 // Export helpers
 // ---------------------------------------------------------------------------
 

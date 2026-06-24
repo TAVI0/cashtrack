@@ -8,6 +8,7 @@ import {
   setupNotificationsHandler,
   requestNotificationsPermission,
   schedulePendingReminderIfNeeded,
+  scheduleRecurringReminders,
 } from '../lib/notifications';
 import { colors } from '../lib/theme';
 import VersionBadge from '../components/VersionBadge';
@@ -22,8 +23,10 @@ export default function RootLayout() {
   useEffect(() => {
     setupNotificationsHandler();
     requestNotificationsPermission()
-      .then((granted) => {
-        if (granted) return schedulePendingReminderIfNeeded();
+      .then(async (granted) => {
+        if (!granted) return;
+        await schedulePendingReminderIfNeeded();
+        await scheduleRecurringReminders();
       })
       .catch((err) => console.warn('[notifications] error', err));
   }, []);

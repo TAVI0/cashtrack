@@ -105,6 +105,8 @@ const MIGRATIONS: Migration[] = [
   { version: 4, up: migrateV4 },
   { version: 5, up: migrateV5 },
   { version: 6, up: migrateV6 },
+  { version: 7, up: migrateV7 },
+  { version: 8, up: migrateV8 },
 ];
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
@@ -367,5 +369,46 @@ async function migrateV5(db: SQLiteDatabase): Promise<void> {
       PRIMARY KEY (alias_id, name_normalized)
     );
     CREATE INDEX IF NOT EXISTS idx_alias_names_lookup ON alias_names(name_normalized);
+  `);
+}
+
+/**
+ * Migration v7 — monthly budgets per tag.
+ * Keyed by `tag_name` (case-insensitive unique) to match how receipts store
+ * tags (a JSON array of names). One budget = one tag's monthly limit.
+ */
+async function migrateV7(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS budgets (
+      id         TEXT PRIMARY KEY,
+      tag_name   TEXT NOT NULL,
+      amount     REAL NOT NULL,
+      currency   TEXT DEFAULT 'ARS',
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+    CREATE UNIQUE INDEX IF NOT EXISTS idx_budgets_tag_nocase ON budgets(tag_name COLLATE NOCASE);
+  `);
+}
+
+/**
+ * Migration v8 — recurring expense reminders.
+ * These NEVER auto-create receipts; they only drive a local notification on
+ * `day_of_month` reminding the user to load the expense manually.
+ * `last_reminded_month` ('YYYY-MM') guards against double-firing.
+ */
+async function migrateV8(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS recurring_reminders (
+      id                  TEXT PRIMARY KEY,
+      label               TEXT NOT NULL,
+      amount              REAL,
+      day_of_month        INTEGER NOT NULL,
+      tag_name            TEXT,
+      enabled             INTEGER NOT NULL DEFAULT 1,
+      last_reminded_month TEXT,
+      created_at          TEXT NOT NULL,
+      updated_at          TEXT NOT NULL
+    );
   `);
 }

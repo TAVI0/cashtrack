@@ -207,12 +207,13 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       animationType="slide"
       onRequestClose={loading ? () => null : handleDiscard}
     >
-      {/* El KAV sube el sheet sobre el teclado (descripción visible). Se DESACTIVA
-          mientras el TagPicker está abierto: ese modal tiene su propio KAV, y si
-          este también reaccionara al teclado global corrompería la vista de atrás. */}
+      {/* El KAV sube el sheet sobre el teclado (descripción visible). Usamos
+          "padding" en ambas plataformas: en Android, "height" redimensiona el
+          alto y oscila al cerrar el teclado. Se DESACTIVA mientras el TagPicker
+          está abierto (ese modal tiene su propio KAV). */}
       <KeyboardAvoidingView
         style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior="padding"
         enabled={!tagPickerOpen}
       >
         <View style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]}>

@@ -204,9 +204,13 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       animationType="slide"
       onRequestClose={loading ? () => null : handleDiscard}
     >
+      {/* En Android dejamos que el adjustResize nativo maneje el teclado: el KAV
+          con behavior="height" reacciona a eventos de teclado globales (incluso
+          cuando el TagPicker está encima) y corrompía la ventana de atrás. */}
       <KeyboardAvoidingView
         style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={Platform.OS === 'ios'}
       >
         <View style={styles.sheet}>
           <Text style={styles.title}>

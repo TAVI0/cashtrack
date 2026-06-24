@@ -15,6 +15,7 @@ import {
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listLookups, type LookupValue } from '../../lib/lookups';
@@ -91,6 +92,7 @@ export default function ReceiptDetailScreen() {
   const router = useRouter();
   const navigation = useNavigation();
   const { hidden } = useHideAmounts();
+  const insets = useSafeAreaInsets();
 
   // Cuando una acción del usuario ya decidió la salida (guardar, confirmar,
   // ignorar, reactivar, o "salir sin guardar"), salteamos el prompt de cambios.
@@ -485,11 +487,15 @@ export default function ReceiptDetailScreen() {
         </TouchableOpacity>
       </Modal>
 
+      {/* Android: adjustResize nativo maneja el teclado. El KAV con
+          behavior="height" reaccionaba a eventos globales del teclado y
+          corrompía la pantalla al abrir el TagPicker (modal encima). */}
       <KeyboardAvoidingView
         style={styles.kavWrapper}
-        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
+        enabled={Platform.OS === 'ios'}
       >
-      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]} keyboardShouldPersistTaps="handled">
         {/* Banner post-captura */}
         {isFromCapture && (
           <View style={styles.captureBanner}>
@@ -650,24 +656,9 @@ export default function ReceiptDetailScreen() {
           textAlignVertical="top"
         />
 
-        {/* Datos extra (read-only): metadata adicional que devolvió la IA y no entra en ninguna columna */}
-        {receipt.extra_data && Object.keys(receipt.extra_data).length > 0 && (
-          <>
-            <Text style={styles.label}>Datos extra</Text>
-            <View style={styles.extraBox}>
-              {Object.entries(receipt.extra_data).map(([k, v]) => (
-                <View key={k} style={styles.extraRow}>
-                  <Text style={styles.extraKey}>{formatExtraKey(k)}</Text>
-                  <Text style={styles.extraValue} selectable>
-                    {formatExtraValue(v)}
-                  </Text>
-                </View>
-              ))}
-            </View>
-          </>
-        )}
-
-        {/* Más datos (read-only): campos que la IA extrae y normalmente no se muestran */}
+        {/* Más datos (read-only): campos estructurados que la IA extrae y
+            normalmente no se muestran, + el extra_data libre. Todo en un solo
+            desplegable para no tener dos secciones de "datos extra". */}
         {(() => {
           const fields: Array<[string, string | null]> = [
             ['CUIT/CUIL', receipt.counterparty_cuit],
@@ -683,7 +674,8 @@ export default function ReceiptDetailScreen() {
             ['Tipo de cambio', receipt.exchange_rate != null ? String(receipt.exchange_rate) : null],
           ];
           const present = fields.filter(([, v]) => v != null && v !== '');
-          if (present.length === 0) return null;
+          const extraEntries = receipt.extra_data ? Object.entries(receipt.extra_data) : [];
+          if (present.length === 0 && extraEntries.length === 0) return null;
           return (
             <View style={{ marginTop: 20 }}>
               <CollapsibleSection title="Más datos">
@@ -693,6 +685,19 @@ export default function ReceiptDetailScreen() {
                     <Text style={styles.extraValue} selectable>{v}</Text>
                   </View>
                 ))}
+                {extraEntries.length > 0 && (
+                  <>
+                    {present.length > 0 && <Text style={styles.extraSubheader}>Datos extra (IA)</Text>}
+                    {extraEntries.map(([k, v]) => (
+                      <View key={k} style={styles.extraRow}>
+                        <Text style={styles.extraKey}>{formatExtraKey(k)}</Text>
+                        <Text style={styles.extraValue} selectable>
+                          {formatExtraValue(v)}
+                        </Text>
+                      </View>
+                    ))}
+                  </>
+                )}
               </CollapsibleSection>
             </View>
           );
@@ -872,6 +877,15 @@ const styles = StyleSheet.create({
   extraValue: {
     fontSize: 14,
     color: colors.text,
+  },
+  extraSubheader: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginTop: 12,
+    marginBottom: 4,
   },
   pickerWrapper: {
     borderWidth: 1,

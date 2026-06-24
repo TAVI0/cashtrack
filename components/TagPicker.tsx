@@ -131,6 +131,7 @@ export default function TagPicker({ selected, onChange }: Props) {
                 style={styles.listScroll}
                 contentContainerStyle={styles.chipGrid}
                 showsVerticalScrollIndicator={false}
+                keyboardShouldPersistTaps="handled"
               >
                 {filtered.map((tag) => {
                   const isSelected = selected.includes(tag.name);

@@ -1,27 +1,37 @@
 /**
  * lib/importDb.ts
- * Importa una base SQLite existente, reemplazando la actual.
+ * Importa un backup, reemplazando los datos actuales.
  *
- * Flujo seguro:
- *  1. El usuario elige un archivo (DocumentPicker, copiado a cache).
- *  2. Se valida que sea un SQLite real (magic header).
+ * Acepta dos formatos:
+ *  - `.zip` (backup nuevo): contiene `cashtrack.db` + `receipts/<id>.jpg`.
+ *    Restaura la base Y las imágenes.
+ *  - `.db` (backup viejo): solo la base SQLite.
+ *
+ * Flujo seguro para la base:
+ *  1. Se elige un archivo (DocumentPicker, copiado a cache).
+ *  2. Se clasifica por magic bytes (ZIP `PK\3\4` vs SQLite).
  *  3. Se hace backup de la base actual.
  *  4. Se cierra el handle vivo y se reemplaza el archivo + se borran los
  *     sidecars WAL/SHM.
  *  5. Se reabre (corre migraciones para alinear el schema).
  *  6. Si algo falla, se restaura el backup.
+ *  7. (ZIP) recién con la base OK, se vuelcan las imágenes (best-effort).
  */
 
 import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
+import JSZip from 'jszip';
 import { closeDb, getDb, DB_NAME } from './db';
 
 const SQLITE_DIR = `${FileSystem.documentDirectory}SQLite/`;
 const DB_PATH = `${SQLITE_DIR}${DB_NAME}`;
+const RECEIPTS_DIR = `${FileSystem.documentDirectory}receipts/`;
 
-// base64 de los primeros 15 bytes ASCII "SQLite format 3" — firma de todo
-// archivo de base SQLite válido.
+// base64 de los primeros 15 bytes ASCII "SQLite format 3" — firma de toda
+// base SQLite válida.
 const SQLITE_MAGIC_B64 = 'U1FMaXRlIGZvcm1hdCAz';
+// base64 de los primeros 3 bytes de la firma ZIP "PK\x03" (de "PK\x03\x04").
+const ZIP_MAGIC_PREFIX = 'UEsD';
 
 export type ImportResult = { status: 'imported' } | { status: 'canceled' };
 
@@ -35,18 +45,21 @@ async function pickDatabaseFile(): Promise<string | null> {
   return res.assets[0].uri;
 }
 
-/** Lee los primeros bytes y verifica la firma SQLite. */
-async function isSqliteFile(uri: string): Promise<boolean> {
+/** Lee los primeros bytes (base64) para clasificar el archivo. */
+async function readHead(uri: string, length: number): Promise<string> {
   try {
-    const header = await FileSystem.readAsStringAsync(uri, {
+    return await FileSystem.readAsStringAsync(uri, {
       encoding: FileSystem.EncodingType.Base64,
       position: 0,
-      length: 15,
+      length,
     });
-    return header === SQLITE_MAGIC_B64;
   } catch {
-    return false;
+    return '';
   }
+}
+
+async function isSqliteFile(uri: string): Promise<boolean> {
+  return (await readHead(uri, 15)) === SQLITE_MAGIC_B64;
 }
 
 async function removeDbFiles(): Promise<void> {
@@ -56,25 +69,17 @@ async function removeDbFiles(): Promise<void> {
 }
 
 /**
- * Reemplaza la base actual por la del archivo elegido por el usuario.
- * Lanza un Error con mensaje legible si el archivo no es válido o si la
- * importación falla (en ese caso restaura la base previa).
+ * Reemplaza la base actual con respaldo + rollback. `writeNewDb` es responsable
+ * de dejar el nuevo archivo en DB_PATH (copiar o escribir bytes). Si la reapertura
+ * falla, restaura la base previa y lanza un error legible.
  */
-export async function importDatabase(): Promise<ImportResult> {
-  const uri = await pickDatabaseFile();
-  if (!uri) return { status: 'canceled' };
-
-  if (!(await isSqliteFile(uri))) {
-    throw new Error('El archivo elegido no es una base SQLite válida.');
-  }
-
-  // expo-sqlite guarda las bases en este subdirectorio; nos aseguramos de que exista.
+async function withDbReplace(writeNewDb: () => Promise<void>): Promise<void> {
+  // expo-sqlite guarda las bases en este subdirectorio; aseguramos que exista.
   await FileSystem.makeDirectoryAsync(SQLITE_DIR, { intermediates: true }).catch(() => null);
 
   // Cerramos el handle vivo para poder pisar el archivo.
   await closeDb();
 
-  // Backup de la base actual para poder volver atrás si algo sale mal.
   const backupPath = `${DB_PATH}.bak`;
   const existing = await FileSystem.getInfoAsync(DB_PATH);
   if (existing.exists) {
@@ -84,16 +89,14 @@ export async function importDatabase(): Promise<ImportResult> {
 
   try {
     await removeDbFiles();
-    await FileSystem.copyAsync({ from: uri, to: DB_PATH });
+    await writeNewDb();
 
     // Reabre y corre migraciones. Si la base está corrupta, esto tira y
     // caemos al rollback.
     const db = await getDb();
     await db.getFirstAsync('SELECT 1');
 
-    // Éxito: descartamos el backup.
     await FileSystem.deleteAsync(backupPath, { idempotent: true });
-    return { status: 'imported' };
   } catch (err) {
     // Rollback: restauramos la base previa.
     await closeDb();
@@ -109,4 +112,88 @@ export async function importDatabase(): Promise<ImportResult> {
         (err instanceof Error ? err.message : String(err)),
     );
   }
+}
+
+/** Busca la entrada de base de datos dentro del zip. */
+function findDbEntry(zip: JSZip): JSZip.JSZipObject | null {
+  const exact = zip.files[DB_NAME];
+  if (exact && !exact.dir) return exact;
+  const candidate = Object.values(zip.files).find(
+    (f) => !f.dir && f.name.toLowerCase().endsWith('.db'),
+  );
+  return candidate ?? null;
+}
+
+/** Vuelca las imágenes `receipts/*` del zip al directorio local. Best-effort. */
+async function extractImages(zip: JSZip): Promise<void> {
+  const entries = Object.values(zip.files).filter(
+    (f) => !f.dir && f.name.startsWith('receipts/'),
+  );
+  if (entries.length === 0) return;
+
+  await FileSystem.makeDirectoryAsync(RECEIPTS_DIR, { intermediates: true }).catch(() => null);
+  for (const entry of entries) {
+    const base = entry.name.slice('receipts/'.length);
+    if (!base) continue;
+    const b64 = await entry.async('base64');
+    await FileSystem.writeAsStringAsync(`${RECEIPTS_DIR}${base}`, b64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  }
+}
+
+async function importFromZip(uri: string): Promise<void> {
+  const wholeB64 = await FileSystem.readAsStringAsync(uri, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+
+  let zip: JSZip;
+  try {
+    zip = await JSZip.loadAsync(wholeB64, { base64: true });
+  } catch {
+    throw new Error('No se pudo abrir el archivo .zip.');
+  }
+
+  const dbEntry = findDbEntry(zip);
+  if (!dbEntry) {
+    throw new Error('El .zip no contiene una base de datos (cashtrack.db).');
+  }
+  const dbB64 = await dbEntry.async('base64');
+
+  await withDbReplace(async () => {
+    await FileSystem.writeAsStringAsync(DB_PATH, dbB64, {
+      encoding: FileSystem.EncodingType.Base64,
+    });
+  });
+
+  // Recién con la base importada OK, restauramos las imágenes. Que esto falle
+  // no debe deshacer una base ya importada correctamente.
+  try {
+    await extractImages(zip);
+  } catch (err) {
+    console.warn('[import] no se pudieron restaurar algunas imágenes', err);
+  }
+}
+
+/**
+ * Importa un backup (.zip o .db) elegido por el usuario.
+ * Lanza un Error con mensaje legible si el archivo no es válido o si la
+ * importación falla (en ese caso restaura la base previa).
+ */
+export async function importDatabase(): Promise<ImportResult> {
+  const uri = await pickDatabaseFile();
+  if (!uri) return { status: 'canceled' };
+
+  const head = await readHead(uri, 4);
+  if (head.startsWith(ZIP_MAGIC_PREFIX)) {
+    await importFromZip(uri);
+    return { status: 'imported' };
+  }
+
+  if (!(await isSqliteFile(uri))) {
+    throw new Error('El archivo elegido no es un backup válido (.zip o base SQLite).');
+  }
+
+  await withDbReplace(() => FileSystem.copyAsync({ from: uri, to: DB_PATH }));
+  return { status: 'imported' };
 }

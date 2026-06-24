@@ -5,12 +5,14 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Sharing from 'expo-sharing';
+import JSZip from 'jszip';
 import { listReceiptsForExport } from './receipts';
 import { getDb, DB_NAME } from './db';
 import type { Status, Receipt } from './types';
 
 const SQLITE_DIR = `${FileSystem.documentDirectory}SQLite/`;
 const DB_PATH = `${SQLITE_DIR}${DB_NAME}`;
+const RECEIPTS_DIR = `${FileSystem.documentDirectory}receipts/`;
 
 const CSV_COLUMNS: Array<keyof Receipt> = [
   'id',
@@ -80,17 +82,19 @@ export async function shareReceiptsCsv(opts: {
 }
 
 // ---------------------------------------------------------------------------
-// Full database backup (.db) — el par sin pérdida del import de base SQLite.
+// Full backup (.zip) — base SQLite + imágenes. Par sin pérdida del import.
 // ---------------------------------------------------------------------------
 
 /**
- * Exporta la base SQLite COMPLETA como archivo `.db` y abre el share sheet.
- * Es el backup real (todas las tablas y columnas), y el archivo resultante
- * es exactamente lo que `importDatabase()` espera para restaurar.
+ * Exporta un backup COMPLETO como `.zip`: la base SQLite (`cashtrack.db`) más
+ * todas las imágenes de comprobantes (`receipts/<id>.jpg`). Es exactamente lo
+ * que `importDatabase()` espera para restaurar sin perder nada.
  *
- * Importante: la base corre en modo WAL, así que hacemos un checkpoint
- * (TRUNCATE) para volcar el sidecar `-wal` al archivo principal antes de
- * copiarlo. Sin esto, el backup podría quedar sin las escrituras recientes.
+ * La base corre en modo WAL, así que primero hacemos un checkpoint (TRUNCATE)
+ * para volcar el sidecar `-wal` al archivo principal antes de leerlo. Sin esto,
+ * el backup podría quedar sin las escrituras recientes.
+ *
+ * jszip es JS puro (sin módulo nativo) → entregable por OTA.
  */
 export async function shareDatabaseBackup(): Promise<void> {
   const db = await getDb();
@@ -101,10 +105,34 @@ export async function shareDatabaseBackup(): Promise<void> {
     throw new Error('No se encontró la base de datos para exportar.');
   }
 
+  const zip = new JSZip();
+
+  // Base de datos.
+  const dbB64 = await FileSystem.readAsStringAsync(DB_PATH, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
+  zip.file(DB_NAME, dbB64, { base64: true });
+
+  // Imágenes de comprobantes (si las hay).
+  const dirInfo = await FileSystem.getInfoAsync(RECEIPTS_DIR);
+  if (dirInfo.exists && dirInfo.isDirectory) {
+    const names = await FileSystem.readDirectoryAsync(RECEIPTS_DIR);
+    for (const name of names) {
+      const b64 = await FileSystem.readAsStringAsync(`${RECEIPTS_DIR}${name}`, {
+        encoding: FileSystem.EncodingType.Base64,
+      });
+      zip.file(`receipts/${name}`, b64, { base64: true });
+    }
+  }
+
+  const zipB64 = await zip.generateAsync({ type: 'base64' });
+
   const timestamp = new Date().toISOString().replace(/[:.]/g, '-').slice(0, 19);
-  const dest = `${FileSystem.cacheDirectory}cashtrack-backup-${timestamp}.db`;
+  const dest = `${FileSystem.cacheDirectory}cashtrack-backup-${timestamp}.zip`;
   await FileSystem.deleteAsync(dest, { idempotent: true });
-  await FileSystem.copyAsync({ from: DB_PATH, to: dest });
+  await FileSystem.writeAsStringAsync(dest, zipB64, {
+    encoding: FileSystem.EncodingType.Base64,
+  });
 
   const available = await Sharing.isAvailableAsync();
   if (!available) {
@@ -112,8 +140,8 @@ export async function shareDatabaseBackup(): Promise<void> {
   }
 
   await Sharing.shareAsync(dest, {
-    mimeType: 'application/octet-stream',
-    dialogTitle: 'Exportar base de datos (backup)',
-    UTI: 'public.database',
+    mimeType: 'application/zip',
+    dialogTitle: 'Exportar backup (base + imágenes)',
+    UTI: 'public.zip-archive',
   });
 }

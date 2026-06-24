@@ -14,30 +14,42 @@ import {
   StyleSheet,
   ActivityIndicator,
   Alert,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
 import { listTags, createTag, type Tag } from '../lib/tagsRepo';
 
 interface Props {
   selected: string[];
   onChange: (next: string[]) => void;
+  /** Notifica al padre cuando el modal abre/cierra (para que desactive su KAV). */
+  onOpenChange?: (open: boolean) => void;
 }
 
-export default function TagPicker({ selected, onChange }: Props) {
+export default function TagPicker({ selected, onChange, onOpenChange }: Props) {
   const [modalVisible, setModalVisible] = useState(false);
   const [allTags, setAllTags] = useState<Tag[]>([]);
   const [loadingTags, setLoadingTags] = useState(false);
   const [search, setSearch] = useState('');
   const [creating, setCreating] = useState(false);
+  const insets = useSafeAreaInsets();
 
   async function openModal() {
     setModalVisible(true);
+    onOpenChange?.(true);
     setLoadingTags(true);
     try {
       setAllTags(await listTags());
     } finally {
       setLoadingTags(false);
     }
+  }
+
+  function closeModal() {
+    setModalVisible(false);
+    onOpenChange?.(false);
   }
 
   function removeTag(name: string) {
@@ -105,15 +117,19 @@ export default function TagPicker({ selected, onChange }: Props) {
         visible={modalVisible}
         transparent
         animationType="slide"
-        onRequestClose={() => setModalVisible(false)}
+        onRequestClose={closeModal}
       >
-        <TouchableOpacity
-          style={styles.backdrop}
-          activeOpacity={1}
-          onPress={() => setModalVisible(false)}
+        <KeyboardAvoidingView
+          style={styles.kav}
+          behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
         >
-          <TouchableOpacity activeOpacity={1} style={styles.sheet}>
-            <Text style={styles.sheetTitle}>Etiquetas</Text>
+          <TouchableOpacity
+            style={styles.backdrop}
+            activeOpacity={1}
+            onPress={closeModal}
+          >
+            <TouchableOpacity activeOpacity={1} style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]}>
+              <Text style={styles.sheetTitle}>Etiquetas</Text>
 
             <TextInput
               style={styles.searchInput}
@@ -170,13 +186,14 @@ export default function TagPicker({ selected, onChange }: Props) {
 
             <TouchableOpacity
               style={styles.doneBtn}
-              onPress={() => setModalVisible(false)}
+              onPress={closeModal}
               activeOpacity={0.75}
             >
               <Text style={styles.doneBtnText}>Listo</Text>
             </TouchableOpacity>
+            </TouchableOpacity>
           </TouchableOpacity>
-        </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
     </View>
   );
@@ -220,6 +237,9 @@ const styles = StyleSheet.create({
     fontWeight: '500',
   },
   // Modal
+  kav: {
+    flex: 1,
+  },
   backdrop: {
     flex: 1,
     backgroundColor: 'rgba(0,0,0,0.7)',

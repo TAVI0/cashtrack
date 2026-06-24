@@ -18,6 +18,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
 import { extractReceipt } from '../lib/extractReceipt';
 import { insertReceipt, findRecentDuplicate } from '../lib/receipts';
@@ -57,6 +58,8 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   const [currentIndex, setCurrentIndex] = useState(0);
   const [loading, setLoading] = useState(false);
   const [progress, setProgress] = useState<{ done: number; total: number } | null>(null);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+  const insets = useSafeAreaInsets();
 
   // Cuando cambian las URIs (modal recién abierto), reseteamos estado.
   useEffect(() => {
@@ -204,15 +207,15 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       animationType="slide"
       onRequestClose={loading ? () => null : handleDiscard}
     >
-      {/* En Android dejamos que el adjustResize nativo maneje el teclado: el KAV
-          con behavior="height" reacciona a eventos de teclado globales (incluso
-          cuando el TagPicker está encima) y corrompía la ventana de atrás. */}
+      {/* El KAV sube el sheet sobre el teclado (descripción visible). Se DESACTIVA
+          mientras el TagPicker está abierto: ese modal tiene su propio KAV, y si
+          este también reaccionara al teclado global corrompería la vista de atrás. */}
       <KeyboardAvoidingView
         style={styles.backdrop}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        enabled={Platform.OS === 'ios'}
+        behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+        enabled={!tagPickerOpen}
       >
-        <View style={styles.sheet}>
+        <View style={[styles.sheet, { paddingBottom: insets.bottom + 20 }]}>
           <Text style={styles.title}>
             {showNav ? `Comprobante ${currentIndex + 1} de ${total}` : 'Vista previa'}
           </Text>
@@ -258,6 +261,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
             <TagPicker
               selected={tagsByImage[currentIndex] ?? []}
               onChange={(t) => updateTagsAt(currentIndex, t)}
+              onOpenChange={setTagPickerOpen}
             />
 
             <Text style={styles.noteLabel}>Nota</Text>

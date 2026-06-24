@@ -20,6 +20,8 @@ import { useHideAmounts } from '../../lib/hideAmounts';
 import { importDatabase } from '../../lib/importDb';
 import { shareDatabaseBackup } from '../../lib/export';
 import { Ionicons } from '@expo/vector-icons';
+import CollapsibleSection from '../../components/CollapsibleSection';
+import { formatMoney } from '../../lib/format';
 import {
   listTags,
   createTag,
@@ -27,6 +29,15 @@ import {
   deleteTag,
   type Tag,
 } from '../../lib/tagsRepo';
+import { listBudgets, upsertBudget, deleteBudget, type Budget } from '../../lib/budgetsRepo';
+import {
+  listRecurring,
+  createRecurring,
+  updateRecurring,
+  deleteRecurring,
+  type RecurringReminder,
+} from '../../lib/recurringRepo';
+import { scheduleRecurringReminders } from '../../lib/notifications';
 import {
   listLookups,
   createLookup,
@@ -43,37 +54,6 @@ import {
   removeNameFromAlias,
   type AliasWithNames,
 } from '../../lib/aliasesRepo';
-
-// ---------------------------------------------------------------------------
-// CollapsibleSection — reusable accordion wrapper
-// ---------------------------------------------------------------------------
-
-interface CollapsibleSectionProps {
-  title: string;
-  children: React.ReactNode;
-}
-
-function CollapsibleSection({ title, children }: CollapsibleSectionProps) {
-  const [open, setOpen] = useState(false);
-
-  return (
-    <View style={styles.section}>
-      <TouchableOpacity
-        style={styles.sectionHeader}
-        onPress={() => setOpen((v) => !v)}
-        activeOpacity={0.7}
-      >
-        <Text style={styles.sectionTitle}>{title}</Text>
-        <Ionicons
-          name={open ? 'chevron-down' : 'chevron-forward'}
-          size={18}
-          color={colors.textMuted}
-        />
-      </TouchableOpacity>
-      {open && <View style={styles.sectionBody}>{children}</View>}
-    </View>
-  );
-}
 
 // ---------------------------------------------------------------------------
 // Generic edit modal
@@ -556,6 +536,280 @@ function DataSection() {
   );
 }
 
+// ---------------------------------------------------------------------------
+// Budgets section — monthly limit per tag
+// ---------------------------------------------------------------------------
+
+/** Parses an AR-formatted amount string ("20.000,50") into a number. */
+function parseAmount(str: string): number | null {
+  const cleaned = str.replace(/[^0-9.,]/g, '').replace(/\./g, '').replace(',', '.');
+  const n = parseFloat(cleaned);
+  return Number.isFinite(n) ? n : null;
+}
+
+function BudgetSection() {
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [budgets, setBudgets] = useState<Budget[]>([]);
+  const [editing, setEditing] = useState<{ tagName: string; current: number } | null>(null);
+  const [draft, setDraft] = useState('');
+
+  const load = useCallback(async () => {
+    const [t, b] = await Promise.all([listTags(), listBudgets()]);
+    setTags(t);
+    setBudgets(b);
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  const budgetByTag: Record<string, number> = {};
+  for (const b of budgets) budgetByTag[b.tag_name.toLowerCase()] = b.amount;
+
+  async function save() {
+    if (!editing) return;
+    const amount = parseAmount(draft) ?? 0;
+    await upsertBudget(editing.tagName, amount);
+    setEditing(null);
+    setDraft('');
+    load();
+  }
+
+  return (
+    <CollapsibleSection title="Presupuestos">
+      <Text style={styles.helpText}>
+        Límite mensual de gasto por etiqueta. Un comprobante con varias etiquetas
+        cuenta su monto completo en cada una.
+      </Text>
+      {tags.map((tag) => {
+        const amount = budgetByTag[tag.name.toLowerCase()] ?? 0;
+        return (
+          <TouchableOpacity
+            key={tag.id}
+            style={styles.row}
+            onPress={() => { setEditing({ tagName: tag.name, current: amount }); setDraft(amount > 0 ? String(amount) : ''); }}
+            activeOpacity={0.7}
+          >
+            <Text style={[styles.rowText, { flex: 1 }]}>{tag.name}</Text>
+            <Text style={[styles.rowSubtext, amount > 0 && { color: colors.accent, fontWeight: '600' }]}>
+              {amount > 0 ? formatMoney(amount) : 'Sin presupuesto'}
+            </Text>
+          </TouchableOpacity>
+        );
+      })}
+
+      <Modal visible={!!editing} transparent animationType="fade" onRequestClose={() => setEditing(null)}>
+        <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+          <TouchableOpacity style={styles.modalBackdropTouchable} activeOpacity={1} onPress={() => setEditing(null)}>
+            <TouchableOpacity activeOpacity={1} style={styles.modalBox}>
+              <Text style={styles.modalTitle}>Presupuesto — {editing?.tagName}</Text>
+              <TextInput
+                style={styles.modalInput}
+                value={draft}
+                onChangeText={setDraft}
+                autoFocus
+                keyboardType="numeric"
+                placeholder="Monto mensual (0 = sin presupuesto)"
+                placeholderTextColor={colors.textMuted}
+              />
+              <View style={styles.modalActions}>
+                <TouchableOpacity style={styles.modalBtnCancel} onPress={() => setEditing(null)}>
+                  <Text style={styles.modalBtnCancelText}>Cancelar</Text>
+                </TouchableOpacity>
+                <TouchableOpacity style={styles.modalBtnSave} onPress={save}>
+                  <Text style={styles.modalBtnSaveText}>Guardar</Text>
+                </TouchableOpacity>
+              </View>
+            </TouchableOpacity>
+          </TouchableOpacity>
+        </KeyboardAvoidingView>
+      </Modal>
+    </CollapsibleSection>
+  );
+}
+
+// ---------------------------------------------------------------------------
+// Recurring reminders section — NEVER auto-creates receipts
+// ---------------------------------------------------------------------------
+
+function RecurringSection() {
+  const [items, setItems] = useState<RecurringReminder[]>([]);
+  const [tags, setTags] = useState<Tag[]>([]);
+  const [modal, setModal] = useState<{ item?: RecurringReminder } | null>(null);
+
+  const load = useCallback(async () => {
+    const [list, t] = await Promise.all([listRecurring(), listTags()]);
+    setItems(list);
+    setTags(t);
+  }, []);
+
+  useFocusEffect(useCallback(() => { load(); }, [load]));
+
+  async function afterChange() {
+    await scheduleRecurringReminders();
+    load();
+  }
+
+  async function toggleEnabled(item: RecurringReminder) {
+    await updateRecurring(item.id, { enabled: item.enabled ? 0 : 1 });
+    afterChange();
+  }
+
+  function confirmDelete(item: RecurringReminder) {
+    Alert.alert('Eliminar recordatorio', `¿Eliminás "${item.label}"?`, [
+      { text: 'Cancelar', style: 'cancel' },
+      { text: 'Eliminar', style: 'destructive', onPress: async () => { await deleteRecurring(item.id); afterChange(); } },
+    ]);
+  }
+
+  return (
+    <CollapsibleSection title="Gastos recurrentes">
+      <Text style={styles.helpText}>
+        Te avisa el día del mes que elijas para que cargues el gasto. No crea nada
+        solo — vos lo cargás cuando llega el recordatorio.
+      </Text>
+      {items.map((item) => (
+        <View key={item.id} style={styles.row}>
+          <TouchableOpacity style={styles.rowLabel} onPress={() => setModal({ item })}>
+            <Text style={styles.rowText}>{item.label}</Text>
+            <Text style={styles.rowSubtext}>
+              día {item.day_of_month}
+              {item.amount != null ? ` · ${formatMoney(item.amount)}` : ''}
+              {item.tag_name ? ` · ${item.tag_name}` : ''}
+            </Text>
+          </TouchableOpacity>
+          <Switch
+            value={item.enabled === 1}
+            onValueChange={() => toggleEnabled(item)}
+            trackColor={{ false: colors.border, true: colors.accent }}
+            thumbColor={colors.accentText}
+          />
+          <TouchableOpacity onPress={() => confirmDelete(item)} style={styles.trashBtn}>
+            <Ionicons name="trash-outline" size={18} color="#ef4444" />
+          </TouchableOpacity>
+        </View>
+      ))}
+      <TouchableOpacity style={styles.addBtn} onPress={() => setModal({})}>
+        <Ionicons name="add" size={18} color={colors.accent} />
+        <Text style={styles.addBtnText}>Nuevo recurrente</Text>
+      </TouchableOpacity>
+
+      {modal && (
+        <RecurringModal
+          tags={tags}
+          item={modal.item}
+          onClose={() => setModal(null)}
+          onSaved={() => { setModal(null); afterChange(); }}
+        />
+      )}
+    </CollapsibleSection>
+  );
+}
+
+function RecurringModal({
+  tags,
+  item,
+  onClose,
+  onSaved,
+}: {
+  tags: Tag[];
+  item?: RecurringReminder;
+  onClose: () => void;
+  onSaved: () => void;
+}) {
+  const [label, setLabel] = useState(item?.label ?? '');
+  const [amount, setAmount] = useState(item?.amount != null ? String(item.amount) : '');
+  const [day, setDay] = useState(item ? String(item.day_of_month) : '1');
+  const [tagName, setTagName] = useState<string | null>(item?.tag_name ?? null);
+
+  async function save() {
+    const trimmed = label.trim();
+    if (!trimmed) { Alert.alert('Falta el nombre', 'Poné un nombre para el recordatorio.'); return; }
+    const dayNum = parseInt(day, 10);
+    if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) {
+      Alert.alert('Día inválido', 'El día del mes tiene que estar entre 1 y 31.');
+      return;
+    }
+    const amountNum = parseAmount(amount);
+    try {
+      if (item) {
+        await updateRecurring(item.id, { label: trimmed, amount: amountNum, day_of_month: dayNum, tag_name: tagName });
+      } else {
+        await createRecurring({ label: trimmed, amount: amountNum, day_of_month: dayNum, tag_name: tagName });
+      }
+      onSaved();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
+
+  return (
+    <Modal visible transparent animationType="fade" onRequestClose={onClose}>
+      <KeyboardAvoidingView style={styles.modalBackdrop} behavior={Platform.OS === 'ios' ? 'padding' : 'height'}>
+        <TouchableOpacity style={styles.modalBackdropTouchable} activeOpacity={1} onPress={onClose}>
+          <TouchableOpacity activeOpacity={1} style={styles.modalBox}>
+            <Text style={styles.modalTitle}>{item ? 'Editar recurrente' : 'Nuevo recurrente'}</Text>
+
+            <TextInput
+              style={styles.modalInput}
+              value={label}
+              onChangeText={setLabel}
+              autoFocus
+              placeholder="Nombre (ej: Alquiler)"
+              placeholderTextColor={colors.textMuted}
+            />
+            <TextInput
+              style={styles.modalInput}
+              value={amount}
+              onChangeText={setAmount}
+              keyboardType="numeric"
+              placeholder="Monto aprox. (opcional)"
+              placeholderTextColor={colors.textMuted}
+            />
+            <TextInput
+              style={styles.modalInput}
+              value={day}
+              onChangeText={setDay}
+              keyboardType="numeric"
+              placeholder="Día del mes (1–31)"
+              placeholderTextColor={colors.textMuted}
+            />
+
+            {tags.length > 0 && (
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={styles.tagChipRow}>
+                <TouchableOpacity
+                  style={[styles.tagChip, tagName === null && styles.tagChipActive]}
+                  onPress={() => setTagName(null)}
+                >
+                  <Text style={[styles.tagChipText, tagName === null && styles.tagChipTextActive]}>Sin etiqueta</Text>
+                </TouchableOpacity>
+                {tags.map((t) => (
+                  <TouchableOpacity
+                    key={t.id}
+                    style={[styles.tagChip, tagName === t.name && styles.tagChipActive]}
+                    onPress={() => setTagName(t.name)}
+                  >
+                    <Text style={[styles.tagChipText, tagName === t.name && styles.tagChipTextActive]} numberOfLines={1}>
+                      {t.name}
+                    </Text>
+                  </TouchableOpacity>
+                ))}
+              </ScrollView>
+            )}
+
+            <View style={styles.modalActions}>
+              <TouchableOpacity style={styles.modalBtnCancel} onPress={onClose}>
+                <Text style={styles.modalBtnCancelText}>Cancelar</Text>
+              </TouchableOpacity>
+              <TouchableOpacity style={styles.modalBtnSave} onPress={save}>
+                <Text style={styles.modalBtnSaveText}>Guardar</Text>
+              </TouchableOpacity>
+            </View>
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </KeyboardAvoidingView>
+    </Modal>
+  );
+}
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   return (
@@ -569,6 +823,8 @@ export default function SettingsScreen() {
         <PrivacySection />
         <AliasSection />
         <TagSection />
+        <BudgetSection />
+        <RecurringSection />
         <LookupSection kind="payment_method" title="Métodos de pago" />
         <LookupSection kind="document_type" title="Tipos de documento" />
         <DataSection />
@@ -581,6 +837,34 @@ const styles = StyleSheet.create({
   flex: {
     flex: 1,
     backgroundColor: colors.bg,
+  },
+  // Tag chips (recurring modal)
+  tagChipRow: {
+    flexDirection: 'row',
+    gap: 8,
+    paddingVertical: 4,
+  },
+  tagChip: {
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 999,
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxWidth: 140,
+  },
+  tagChipActive: {
+    backgroundColor: colors.accent,
+    borderColor: colors.accent,
+  },
+  tagChipText: {
+    fontSize: 13,
+    color: colors.textMuted,
+    fontWeight: '500',
+  },
+  tagChipTextActive: {
+    color: colors.accentText,
+    fontWeight: '700',
   },
   header: {
     backgroundColor: colors.bg,

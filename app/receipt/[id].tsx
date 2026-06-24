@@ -31,7 +31,8 @@ import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
 import type { Receipt } from '../../lib/types';
 import { colors } from '../../lib/theme';
-import { formatSignedAmount } from '../../lib/format';
+import { formatSignedAmount, formatMoney } from '../../lib/format';
+import CollapsibleSection from '../../components/CollapsibleSection';
 import { useHideAmounts } from '../../lib/hideAmounts';
 
 /** snake_case → "Snake Case" */
@@ -665,6 +666,37 @@ export default function ReceiptDetailScreen() {
             </View>
           </>
         )}
+
+        {/* Más datos (read-only): campos que la IA extrae y normalmente no se muestran */}
+        {(() => {
+          const fields: Array<[string, string | null]> = [
+            ['CUIT/CUIL', receipt.counterparty_cuit],
+            ['CBU/CVU', receipt.counterparty_cbu],
+            ['Banco', receipt.counterparty_bank],
+            ['Cuenta', receipt.counterparty_account],
+            ['Dirección', receipt.counterparty_address],
+            ['Teléfono', receipt.counterparty_phone],
+            ['Email', receipt.counterparty_email],
+            ['Nº comprobante', receipt.receipt_number],
+            ['Código de referencia', receipt.reference_code],
+            ['Monto USD', receipt.amount_usd != null ? formatMoney(receipt.amount_usd, { currency: 'USD' }) : null],
+            ['Tipo de cambio', receipt.exchange_rate != null ? String(receipt.exchange_rate) : null],
+          ];
+          const present = fields.filter(([, v]) => v != null && v !== '');
+          if (present.length === 0) return null;
+          return (
+            <View style={{ marginTop: 20 }}>
+              <CollapsibleSection title="Más datos">
+                {present.map(([k, v]) => (
+                  <View key={k} style={styles.extraRow}>
+                    <Text style={styles.extraKey}>{k}</Text>
+                    <Text style={styles.extraValue} selectable>{v}</Text>
+                  </View>
+                ))}
+              </CollapsibleSection>
+            </View>
+          );
+        })()}
 
         {/* Actions */}
         <View style={styles.actions}>

@@ -14,6 +14,17 @@ export const EXTRACTION_PROMPT = `Sos un asistente especializado en extraer info
 Analizá el siguiente comprobante y extraé TODA la información disponible.
 Respondé ÚNICAMENTE con un objeto JSON válido, sin explicaciones ni markdown.
 
+REGLA CRÍTICA — FECHA Y AÑO:
+
+Hoy es {TODAY}. Usá esta fecha como referencia.
+- Si el comprobante muestra el año explícitamente, usá ESE año.
+- Si el comprobante NO muestra el año (muy común en tickets y transferencias),
+  asumí el AÑO ACTUAL ({YEAR}). NO inventes años pasados.
+- NUNCA devuelvas una fecha POSTERIOR a hoy ({TODAY}). Si el día/mes que leés
+  cae después de hoy con el año actual, es del año anterior.
+- Si no podés determinar el día y el mes con seguridad, dejá receipt_date = null
+  y poné needs_review: true.
+
 CONTEXTO — PERSPECTIVA DEL USUARIO:
 
 El usuario de la app es el dueño del comprobante: es UNA de las dos partes de la transacción.
@@ -103,6 +114,17 @@ El JSON debe seguir exactamente esta estructura (usá null para campos no encont
   "extra_data": {} o null
 }`;
 
+/**
+ * Rellena los placeholders de fecha del prompt con la fecha de hoy (local).
+ * Se llama en cada extracción para anclar al modelo en el año correcto —
+ * Claude no conoce "hoy" de forma confiable, así que se lo damos explícito.
+ */
+export function buildExtractionPrompt(now: Date = new Date()): string {
+  const y = now.getFullYear();
+  const today = toDateStr(now);
+  return EXTRACTION_PROMPT.replace(/{TODAY}/g, today).replace(/{YEAR}/g, String(y));
+}
+
 // ---------------------------------------------------------------------------
 // Error type
 // ---------------------------------------------------------------------------
@@ -131,6 +153,45 @@ export function stripMarkdownFences(text: string): string {
   // Remove trailing ```
   t = t.replace(/\n?```\s*$/i, '');
   return t.trim();
+}
+
+/** Date (local) → 'YYYY-MM-DD'. */
+function toDateStr(d: Date): string {
+  const pad = (n: number) => String(n).padStart(2, '0');
+  return `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
+}
+
+/**
+ * Red de seguridad contra años mal leídos. Claude a veces devuelve una fecha
+ * futura (típicamente un año equivocado en comprobantes sin año impreso).
+ * Una fecha de comprobante NUNCA puede ser posterior a hoy:
+ *
+ *  - Formato inválido o null → se devuelve tal cual (no corrompemos nada).
+ *  - Fecha <= hoy → se respeta.
+ *  - Fecha futura → se reemplaza el año por el año actual; si sigue en el
+ *    futuro (ej: un comprobante de diciembre cargado en enero), se resta 1 año.
+ *
+ * Exportada para tests. `now` inyectable para determinismo.
+ */
+export function normalizeReceiptDate(
+  raw: string | null | undefined,
+  now: Date = new Date(),
+): string | null {
+  if (raw == null) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(raw.trim());
+  if (!m) return raw; // no tocamos formatos que no reconocemos
+
+  const [, , mm, dd] = m;
+  const today = toDateStr(now);
+  if (raw.trim() <= today) return raw.trim(); // pasado o presente → ok (ISO ordena lexicográficamente)
+
+  // Fecha futura → reintentamos con el año actual.
+  const currentYear = now.getFullYear();
+  let candidate = `${currentYear}-${mm}-${dd}`;
+  if (candidate > today) {
+    candidate = `${currentYear - 1}-${mm}-${dd}`;
+  }
+  return candidate;
 }
 
 /**
@@ -247,7 +308,10 @@ export async function extractReceipt(args: {
   const raw = await callClaudeVision({
     imageBase64: args.imageBase64,
     mediaType: args.mediaType,
-    prompt: EXTRACTION_PROMPT,
+    prompt: buildExtractionPrompt(),
   });
-  return parseExtractionResponse(raw);
+  const parsed = parseExtractionResponse(raw);
+  // Red de seguridad: corregí años futuros (año mal leído) al año de carga.
+  parsed.receipt_date = normalizeReceiptDate(parsed.receipt_date);
+  return parsed;
 }

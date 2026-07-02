@@ -2,9 +2,10 @@ import {
   stripMarkdownFences,
   parseExtractionResponse,
   ExtractError,
-  EXTRACTION_PROMPT,
+  buildExtractionPrompt,
   extractReceipt,
   normalizeAmount,
+  normalizeReceiptDate,
 } from '../extractReceipt';
 import { callClaudeVision } from '../claude';
 
@@ -136,14 +137,18 @@ describe('extractReceipt', () => {
     jest.clearAllMocks();
   });
 
-  it('passes EXTRACTION_PROMPT and correct mediaType to callClaudeVision', async () => {
+  it('passes a date-anchored prompt and correct mediaType to callClaudeVision', async () => {
     mockCallClaudeVision.mockResolvedValueOnce(VALID_FIXTURE);
 
     await extractReceipt({ imageBase64: 'base64data', mediaType: 'image/jpeg' });
 
     expect(mockCallClaudeVision).toHaveBeenCalledTimes(1);
     const callArgs = mockCallClaudeVision.mock.calls[0][0];
-    expect(callArgs.prompt).toBe(EXTRACTION_PROMPT);
+    // El prompt lleva la fecha de hoy inyectada (sin placeholders sin resolver).
+    expect(callArgs.prompt).toContain('comprobantes de pago argentinos');
+    expect(callArgs.prompt).toContain(String(new Date().getFullYear()));
+    expect(callArgs.prompt).not.toContain('{TODAY}');
+    expect(callArgs.prompt).not.toContain('{YEAR}');
     expect(callArgs.mediaType).toBe('image/jpeg');
     expect(callArgs.imageBase64).toBe('base64data');
   });
@@ -210,5 +215,39 @@ describe('normalizeAmount', () => {
   it('rejects non-finite values', () => {
     expect(normalizeAmount(Infinity)).toBeNull();
     expect(normalizeAmount(NaN)).toBeNull();
+  });
+});
+
+// ---------------------------------------------------------------------------
+// normalizeReceiptDate — future-year defense
+// ---------------------------------------------------------------------------
+
+describe('normalizeReceiptDate', () => {
+  const now = new Date(2026, 6, 2); // 2026-07-02 (local)
+
+  it('returns null for null/undefined', () => {
+    expect(normalizeReceiptDate(null, now)).toBeNull();
+    expect(normalizeReceiptDate(undefined, now)).toBeNull();
+  });
+
+  it('leaves unrecognized formats untouched', () => {
+    expect(normalizeReceiptDate('02/07/2026', now)).toBe('02/07/2026');
+    expect(normalizeReceiptDate('ayer', now)).toBe('ayer');
+  });
+
+  it('respects past and present dates', () => {
+    expect(normalizeReceiptDate('2026-07-02', now)).toBe('2026-07-02');
+    expect(normalizeReceiptDate('2025-01-15', now)).toBe('2025-01-15');
+    expect(normalizeReceiptDate('2020-12-31', now)).toBe('2020-12-31');
+  });
+
+  it('rolls a future year back to the current year', () => {
+    expect(normalizeReceiptDate('2027-03-10', now)).toBe('2026-03-10');
+    expect(normalizeReceiptDate('2099-01-01', now)).toBe('2026-01-01');
+  });
+
+  it('rolls to previous year when current-year date would still be in the future', () => {
+    // Comprobante de diciembre cargado el 2 de julio: dic/2026 aún es futuro → 2025.
+    expect(normalizeReceiptDate('2030-12-20', now)).toBe('2025-12-20');
   });
 });

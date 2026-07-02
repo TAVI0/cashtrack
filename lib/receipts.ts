@@ -287,17 +287,12 @@ export interface DashboardStats {
   total: number;
   confirmed: number;
   pending: number;
-  monthTotal: number;
-}
-
-function monthPrefix(): string {
-  const now = new Date();
-  return `${now.getFullYear()}-${String(now.getMonth() + 1).padStart(2, '0')}`;
+  /** Balance firmado acumulado de TODA la historia (excluye ignorados). */
+  allTimeTotal: number;
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
   const db = await getDb();
-  const monthPrefixStr = monthPrefix();
 
   const totRow = await db.getFirstAsync<{ total: number; confirmed: number; pending: number }>(
     `SELECT
@@ -308,23 +303,20 @@ export async function getDashboardStats(): Promise<DashboardStats> {
     [],
   );
 
-  // Sumamos por created_at (mes en el que cargaste el comprobante a la app),
-  // no por receipt_date — la fecha del papel puede ser de meses pasados
-  // (resúmenes de tarjeta, débitos retrasados) y rompería la intuición de
-  // "lo que cargué este mes".
-  const monthRow = await db.getFirstAsync<{ monthTotal: number }>(
-    `SELECT COALESCE(SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN amount ELSE -amount END), 0) as monthTotal
+  // Balance histórico: suma firmada de todos los comprobantes no ignorados,
+  // sin filtro de fecha — es el acumulado de siempre.
+  const balanceRow = await db.getFirstAsync<{ allTimeTotal: number }>(
+    `SELECT COALESCE(SUM(CASE WHEN payment_type IN ('ingreso','devolucion') THEN amount ELSE -amount END), 0) as allTimeTotal
      FROM receipts
-     WHERE substr(created_at, 1, 7) = ?
-       AND status != 'ignored'`,
-    [monthPrefixStr],
+     WHERE status != 'ignored'`,
+    [],
   );
 
   return {
     total: totRow?.total ?? 0,
     confirmed: totRow?.confirmed ?? 0,
     pending: totRow?.pending ?? 0,
-    monthTotal: monthRow?.monthTotal ?? 0,
+    allTimeTotal: balanceRow?.allTimeTotal ?? 0,
   };
 }
 
@@ -339,21 +331,19 @@ export interface CategoryBreakdown {
 }
 
 /**
- * Groups by the first tag in each receipt's tags JSON array.
+ * Groups by the first tag in each receipt's tags JSON array, over ALL history.
  * Receipts with no tags fall into "Sin etiqueta".
- * Signature unchanged to avoid breaking the dashboard.
  */
-export async function getMonthCategoryBreakdown(): Promise<CategoryBreakdown[]> {
+export async function getCategoryBreakdown(): Promise<CategoryBreakdown[]> {
   const db = await getDb();
-  // Fetch all non-ignored receipts for this month and group in JS
+  // Fetch all non-ignored receipts (todo el histórico) and group in JS
   // (SQLite json_each is available but Expo SQLite's JS API makes it easier
   // to keep it simple here and avoid cross-platform JSON_EACH quirks).
   const rows = await db.getAllAsync<{ tags: string | null; amount: number | null; payment_type: string | null }>(
     `SELECT tags, amount, payment_type
      FROM receipts
-     WHERE substr(created_at, 1, 7) = ?
-       AND status != 'ignored'`,
-    [monthPrefix()],
+     WHERE status != 'ignored'`,
+    [],
   );
 
   const grouped: Record<string, { total: number; count: number }> = {};

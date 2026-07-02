@@ -19,7 +19,7 @@ import CaptureModal from '../../components/CaptureModal';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import {
   getDashboardStats,
-  getMonthCategoryBreakdown,
+  getCategoryBreakdown,
   clearAllReceipts,
   type DashboardStats,
   type CategoryBreakdown,
@@ -38,8 +38,8 @@ export default function DashboardScreen() {
 
   const loadData = useCallback(async () => {
     const [s, c] = await Promise.all([
-      getDashboardStats().catch(() => ({ total: 0, confirmed: 0, pending: 0, monthTotal: 0 })),
-      getMonthCategoryBreakdown().catch(() => []),
+      getDashboardStats().catch(() => ({ total: 0, confirmed: 0, pending: 0, allTimeTotal: 0 })),
+      getCategoryBreakdown().catch(() => []),
     ]);
     setStats(s);
     setCategories(c);
@@ -138,16 +138,16 @@ export default function DashboardScreen() {
               onPress={() => router.push('/pending')}
             />
             <StatCard
-              label="Balance del mes"
-              value={formatMoney(stats.monthTotal, { signed: true, hidden })}
-              color={stats.monthTotal >= 0 ? colors.success : colors.danger}
+              label="Balance total"
+              value={formatMoney(stats.allTimeTotal, { signed: true, hidden })}
+              color={stats.allTimeTotal >= 0 ? colors.success : colors.danger}
               wide
             />
           </View>
 
           {categories.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Por categoría (mes)</Text>
+              <Text style={styles.sectionTitle}>Por categoría</Text>
               {categories.map((item, idx) => (
                 <View key={idx} style={styles.categoryRow}>
                   <Text style={styles.categoryName}>{item.category ?? 'Sin categoría'}</Text>

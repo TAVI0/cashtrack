@@ -44,6 +44,39 @@ function sortReceipts(rows: Receipt[], key: SortKey, dir: SortDir): Receipt[] {
   });
 }
 
+// Fila de la lista: separador de día o comprobante.
+type ListRow =
+  | { type: 'header'; key: string; label: string }
+  | { type: 'receipt'; key: string; receipt: Receipt };
+
+/** 'YYYY-MM-DD' → 'DD-MM-YYYY' para el separador. */
+function formatDayLabel(day: string): string {
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(day);
+  if (!m) return day;
+  return `${m[3]}-${m[2]}-${m[1]}`;
+}
+
+/**
+ * Intercala un header por cada día. El día se toma del MISMO campo por el que
+ * está ordenada la lista (created_at u occurred), para que los registros de un
+ * mismo día queden contiguos y el separador aparezca una sola vez por día.
+ */
+function withDaySeparators(rows: Receipt[], key: SortKey): ListRow[] {
+  const dayOf = (r: Receipt) =>
+    key === 'created' ? r.created_at.slice(0, 10) : (r.receipt_date ?? r.created_at.slice(0, 10));
+  const out: ListRow[] = [];
+  let lastDay: string | null = null;
+  for (const r of rows) {
+    const day = dayOf(r);
+    if (day !== lastDay) {
+      out.push({ type: 'header', key: `h-${day}-${out.length}`, label: formatDayLabel(day) });
+      lastDay = day;
+    }
+    out.push({ type: 'receipt', key: r.id, receipt: r });
+  }
+  return out;
+}
+
 const FILTERS: { key: Filter; label: string }[] = [
   { key: 'all', label: 'Todos' },
   { key: 'pending', label: 'Pendiente' },
@@ -92,7 +125,7 @@ export default function HistoryScreen() {
   const [availableTags, setAvailableTags] = useState<string[]>([]);
   const [filtersOpen, setFiltersOpen] = useState(false);
   const [sortOpen, setSortOpen] = useState(false);
-  const [sortKey, setSortKey] = useState<SortKey>('created');
+  const [sortKey, setSortKey] = useState<SortKey>('occurred');
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
@@ -163,6 +196,7 @@ export default function HistoryScreen() {
   });
 
   const visible = sortReceipts(filtered, sortKey, sortDir);
+  const listRows = withDaySeparators(visible, sortKey);
   const sortLabel = SORT_KEYS.find((s) => s.key === sortKey)?.label ?? '';
   const dirArrow = sortDir === 'desc' ? '↓' : '↑';
 
@@ -371,14 +405,22 @@ export default function HistoryScreen() {
         <ActivityIndicator size="large" color={colors.accent} style={styles.spinner} />
       ) : (
         <FlatList
-          data={visible}
-          keyExtractor={(item) => item.id}
-          renderItem={({ item }) => (
-            <ReceiptCard
-              receipt={item}
-              onPress={() => router.push(`/receipt/${item.id}`)}
-            />
-          )}
+          data={listRows}
+          keyExtractor={(item) => item.key}
+          renderItem={({ item }) =>
+            item.type === 'header' ? (
+              <View style={styles.dayHeader}>
+                <View style={styles.dayLine} />
+                <Text style={styles.dayLabel}>{item.label}</Text>
+                <View style={styles.dayLine} />
+              </View>
+            ) : (
+              <ReceiptCard
+                receipt={item.receipt}
+                onPress={() => router.push(`/receipt/${item.receipt.id}`)}
+              />
+            )
+          }
           contentContainerStyle={styles.list}
           onRefresh={() => load(true)}
           refreshing={refreshing}
@@ -544,6 +586,24 @@ const styles = StyleSheet.create({
   list: {
     paddingHorizontal: 20,
     paddingBottom: 24,
+  },
+  dayHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    marginTop: 16,
+    marginBottom: 8,
+  },
+  dayLine: {
+    flex: 1,
+    height: 1,
+    backgroundColor: colors.border,
+  },
+  dayLabel: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: colors.textMuted,
+    letterSpacing: 0.5,
   },
   spinner: {
     marginTop: 40,

@@ -15,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { createManualReceipt } from '../../lib/receipts';
 import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
+import DateTimeField from '../../components/DateTimeField';
 import { colors } from '../../lib/theme';
 
 export default function NewReceiptScreen() {
@@ -24,6 +25,7 @@ export default function NewReceiptScreen() {
 
   // Form fields
   const [receiptDate, setReceiptDate] = useState('');
+  const [receiptTime, setReceiptTime] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('ARS');
   const [counterpartyName, setCounterpartyName] = useState('');
@@ -38,6 +40,7 @@ export default function NewReceiptScreen() {
       const parsedAmount = amount !== '' ? parseFloat(amount) : null;
       const { id } = await createManualReceipt({
         receipt_date: receiptDate || null,
+        receipt_time: receiptTime || null,
         amount: parsedAmount !== null && !isNaN(parsedAmount) ? parsedAmount : null,
         currency: currency || 'ARS',
         counterparty_name: counterpartyName || null,
@@ -71,12 +74,11 @@ export default function NewReceiptScreen() {
       <TypeToggle value={paymentType} onChange={setPaymentType} />
 
       <Text style={styles.label}>Fecha del comprobante</Text>
-      <TextInput
-        style={styles.input}
-        value={receiptDate}
-        onChangeText={setReceiptDate}
-        placeholder="YYYY-MM-DD"
-        placeholderTextColor={colors.textMuted}
+      <DateTimeField
+        date={receiptDate}
+        time={receiptTime}
+        onChangeDate={setReceiptDate}
+        onChangeTime={setReceiptTime}
       />
 
       <Text style={styles.label}>Etiquetas</Text>

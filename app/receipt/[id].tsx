@@ -30,6 +30,7 @@ import {
 } from '../../lib/aliasesRepo';
 import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
+import DateTimeField from '../../components/DateTimeField';
 import type { Receipt } from '../../lib/types';
 import { colors } from '../../lib/theme';
 import { formatSignedAmount, formatMoney } from '../../lib/format';
@@ -124,6 +125,7 @@ export default function ReceiptDetailScreen() {
 
   // Editable fields
   const [receiptDate, setReceiptDate] = useState('');
+  const [receiptTime, setReceiptTime] = useState('');
   const [amount, setAmount] = useState('');
   const [currency, setCurrency] = useState('ARS');
   const [counterpartyName, setCounterpartyName] = useState('');
@@ -149,6 +151,7 @@ export default function ReceiptDetailScreen() {
         if (!r) return;
         setReceipt(r);
         setReceiptDate(r.receipt_date ?? '');
+        setReceiptTime(r.receipt_time ?? '');
         setAmount(r.amount !== null ? String(r.amount) : '');
         setCurrency(r.currency ?? 'ARS');
         setCounterpartyName(r.counterparty_name ?? '');
@@ -181,6 +184,7 @@ export default function ReceiptDetailScreen() {
     if (!receipt) return false;
     return (
       receiptDate !== (receipt.receipt_date ?? '') ||
+      receiptTime !== (receipt.receipt_time ?? '') ||
       amount !== (receipt.amount !== null ? String(receipt.amount) : '') ||
       currency !== (receipt.currency ?? 'ARS') ||
       counterpartyName !== (receipt.counterparty_name ?? '') ||
@@ -192,7 +196,7 @@ export default function ReceiptDetailScreen() {
       description !== (receipt.description ?? '')
     );
   }, [
-    receipt, receiptDate, amount, currency, counterpartyName, paymentPlatform,
+    receipt, receiptDate, receiptTime, amount, currency, counterpartyName, paymentPlatform,
     tags, paymentMethod, paymentType, documentType, description,
   ]);
 
@@ -266,6 +270,7 @@ export default function ReceiptDetailScreen() {
       const parsedAmount = amount !== '' ? parseFloat(amount) : null;
       await updateReceipt(id, {
         receipt_date: receiptDate || null,
+        receipt_time: receiptTime || null,
         amount: isNaN(parsedAmount as number) ? null : parsedAmount,
         currency: currency || null,
         counterparty_name: counterpartyName || null,
@@ -292,6 +297,7 @@ export default function ReceiptDetailScreen() {
       const parsedAmount = amount !== '' ? parseFloat(amount) : null;
       await updateReceipt(id, {
         receipt_date: receiptDate || null,
+        receipt_time: receiptTime || null,
         amount: isNaN(parsedAmount as number) ? null : parsedAmount,
         currency: currency || null,
         counterparty_name: counterpartyName || null,
@@ -543,12 +549,11 @@ export default function ReceiptDetailScreen() {
         <TypeToggle value={paymentType} onChange={setPaymentType} />
 
         <Text style={styles.label}>Fecha del comprobante</Text>
-        <TextInput
-          style={styles.input}
-          value={receiptDate}
-          onChangeText={setReceiptDate}
-          placeholder="YYYY-MM-DD"
-          placeholderTextColor={colors.textMuted}
+        <DateTimeField
+          date={receiptDate}
+          time={receiptTime}
+          onChangeDate={setReceiptDate}
+          onChangeTime={setReceiptTime}
         />
 
         <Text style={styles.label}>Etiquetas</Text>

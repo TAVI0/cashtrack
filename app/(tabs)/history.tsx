@@ -162,6 +162,13 @@ export default function HistoryScreen() {
     }
   }, []);
 
+  // Carga al MONTAR (la pestaña se pre-monta con lazy:false en el layout):
+  // la primera carga corre en background mientras el usuario está en Inicio.
+  useEffect(() => {
+    load();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
   useFocusEffect(
     useCallback(() => {
       if (versionsEqual(lastLoadedRef.current, getVersions())) return;

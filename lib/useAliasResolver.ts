@@ -10,7 +10,7 @@
  * pintada ya muestra el alias, sin parpadeo.
  */
 
-import { useCallback, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { useFocusEffect } from 'expo-router';
 import { buildAliasResolver, type AliasResolver } from './aliasesRepo';
 import { getVersion } from './dataVersion';
@@ -43,21 +43,25 @@ export function useAliasResolver(): AliasResolver {
     _resolved && _resolved.version === getVersion('catalog') ? _resolved.resolver : NOOP,
   );
 
-  useFocusEffect(
-    useCallback(() => {
-      let cancelled = false;
-      getSharedResolver()
-        .then((r) => {
-          // Si el resolver no cambió, setState con la misma referencia hace
-          // bail-out de React → cero re-render.
-          if (!cancelled) setResolver(() => r);
-        })
-        .catch(() => null);
-      return () => {
-        cancelled = true;
-      };
-    }, []),
-  );
+  const subscribe = useCallback(() => {
+    let cancelled = false;
+    getSharedResolver()
+      .then((r) => {
+        // Si el resolver no cambió, setState con la misma referencia hace
+        // bail-out de React → cero re-render.
+        if (!cancelled) setResolver(() => r);
+      })
+      .catch(() => null);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+
+  // Al MONTAR: cubre las cards pre-montadas en background (pestaña con
+  // lazy:false) para que el alias ya esté aplicado antes del primer focus.
+  useEffect(subscribe, [subscribe]);
+  // Al recuperar FOCUS: cubre invalidaciones del catálogo entre visitas.
+  useFocusEffect(subscribe);
 
   return resolver;
 }

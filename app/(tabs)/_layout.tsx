@@ -25,6 +25,10 @@ export default function TabsLayout() {
         name="history"
         options={{
           title: 'Historial',
+          // Pre-monta el historial al arrancar la app: la primera carga (datos
+          // + alias + render de la lista) ocurre en background mientras el
+          // usuario está en el inicio, así la pestaña abre ya cargada.
+          lazy: false,
           tabBarIcon: ({ color, size }) => (
             <Ionicons name="list" color={color} size={size} />
           ),

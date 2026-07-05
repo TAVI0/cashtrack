@@ -10,6 +10,7 @@
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
+import { bumpVersion } from './dataVersion';
 
 export interface RecurringReminder {
   id: string;
@@ -64,6 +65,7 @@ export async function createRecurring(input: RecurringInput): Promise<RecurringR
     [id],
   );
   if (!created) throw new Error('createRecurring: insert succeeded but row not found');
+  bumpVersion('catalog');
   return created;
 }
 
@@ -85,11 +87,13 @@ export async function updateRecurring(
     `UPDATE recurring_reminders SET ${sets}, updated_at = ? WHERE id = ?`,
     values,
   );
+  bumpVersion('catalog');
 }
 
 export async function deleteRecurring(id: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`DELETE FROM recurring_reminders WHERE id = ?`, [id]);
+  bumpVersion('catalog');
 }
 
 // ---------------------------------------------------------------------------

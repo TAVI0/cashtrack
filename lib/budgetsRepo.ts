@@ -9,6 +9,7 @@
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
+import { bumpVersion } from './dataVersion';
 
 export interface Budget {
   id: string;
@@ -39,6 +40,7 @@ export async function upsertBudget(tagName: string, amount: number): Promise<voi
 
   if (!(amount > 0)) {
     await db.runAsync(`DELETE FROM budgets WHERE tag_name = ? COLLATE NOCASE`, [name]);
+    bumpVersion('catalog');
     return;
   }
 
@@ -60,10 +62,12 @@ export async function upsertBudget(tagName: string, amount: number): Promise<voi
       [uuidv4(), name, amount, now, now],
     );
   }
+  bumpVersion('catalog');
 }
 
 /** Deletes a budget by id. */
 export async function deleteBudget(id: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`DELETE FROM budgets WHERE id = ?`, [id]);
+  bumpVersion('catalog');
 }

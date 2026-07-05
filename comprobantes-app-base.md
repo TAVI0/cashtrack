@@ -151,6 +151,31 @@ Ver `lib/aliasesRepo.ts` (`setAliasTags`, `getAliasTagsForName`).
 
 ---
 
+### Resguardo automático de la DB pre-migración
+
+Antes de aplicar migraciones pendientes sobre una base con datos (típico tras un
+OTA que trae schema nuevo), `runMigrations` copia `cashtrack.db` a
+`SQLite/backups/{timestamp}-v{versión}-cashtrack.db` (checkpoint del WAL previo
+para snapshot consistente). Se retienen los últimos 5 backups. Best-effort: un
+fallo del backup no bloquea la migración. Restauración: los backups son
+importables desde Configuración → Datos. Ver `backupBeforeMigrations` en
+`lib/db.ts`. Complementa (no reemplaza) la guardia del flujo de publicación
+(`.claude/skills/ota-deploy/SKILL.md`): las migraciones destructivas requieren
+aviso EN MAYÚSCULAS y confirmación del usuario antes de publicar.
+
+### Cache de pantallas por versión de datos
+
+`lib/dataVersion.ts` mantiene contadores en memoria (`receipts` / `catalog`)
+que cada mutación de la capa repo bumpea. Historial, Stats e Inicio comparan el
+snapshot de su última carga en cada focus y sólo refetchean si hubo un cambio
+real; los refetch son silenciosos (sin spinner, la lista no se desmonta, el
+scroll se preserva). El alias resolver es un cache compartido a nivel módulo
+(una sola query por versión de catálogo para todas las cards). Sin patching
+incremental de filas: con SQLite local el refetch es ~ms y el patching sólo
+agregaría superficie de bugs.
+
+---
+
 ### Tabla: `pending_reviews` — cola de comprobantes sin clasificar
 
 ```sql

@@ -6,6 +6,7 @@
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
+import { bumpVersion } from './dataVersion';
 
 export interface Tag {
   id: string;
@@ -43,6 +44,7 @@ export async function createTag(args: { name: string; color?: string }): Promise
   );
   const created = await findTagByName(args.name.trim());
   if (!created) throw new Error('createTag: insert succeeded but row not found');
+  bumpVersion('catalog');
   return created;
 }
 
@@ -70,10 +72,12 @@ export async function updateTag(
   const values = keys.map((k) => patch[k] ?? null) as (string | number | null)[];
   values.push(id);
   await db.runAsync(`UPDATE tags SET ${sets} WHERE id = ?`, values);
+  bumpVersion('catalog');
 }
 
 /** Deletes a tag by id. */
 export async function deleteTag(id: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`DELETE FROM tags WHERE id = ?`, [id]);
+  bumpVersion('catalog');
 }

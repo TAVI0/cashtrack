@@ -11,7 +11,7 @@ import {
   Pressable,
 } from 'react-native';
 import { colors } from '../../lib/theme';
-import { useState, useCallback } from 'react';
+import { useState, useCallback, useRef } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
@@ -25,6 +25,7 @@ import {
   type CategoryBreakdown,
 } from '../../lib/receipts';
 import { formatMoney } from '../../lib/format';
+import { getVersion } from '../../lib/dataVersion';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -36,17 +37,23 @@ export default function DashboardScreen() {
   const [addOpen, setAddOpen] = useState(false);
   const [capturePickedUris, setCapturePickedUris] = useState<string[] | null>(null);
 
+  // Sólo refetchea al focus si los comprobantes cambiaron desde la última carga.
+  const lastLoadedRef = useRef<number | null>(null);
+
   const loadData = useCallback(async () => {
+    const version = getVersion('receipts');
     const [s, c] = await Promise.all([
       getDashboardStats().catch(() => ({ total: 0, confirmed: 0, pending: 0, allTimeTotal: 0 })),
       getCategoryBreakdown().catch(() => []),
     ]);
     setStats(s);
     setCategories(c);
+    lastLoadedRef.current = version;
   }, []);
 
   useFocusEffect(
     useCallback(() => {
+      if (lastLoadedRef.current === getVersion('receipts')) return;
       loadData();
     }, [loadData]),
   );

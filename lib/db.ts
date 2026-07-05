@@ -5,6 +5,7 @@
  */
 
 import * as SQLite from 'expo-sqlite';
+import * as FileSystem from 'expo-file-system/legacy';
 import { DEFAULT_CATEGORIES } from '../constants/categories';
 
 type SQLiteDatabase = SQLite.SQLiteDatabase;
@@ -111,11 +112,65 @@ const MIGRATIONS: Migration[] = [
   { version: 10, up: migrateV10 },
 ];
 
+// ---------------------------------------------------------------------------
+// Backup automático pre-migración
+// ---------------------------------------------------------------------------
+
+const BACKUPS_DIR = `${FileSystem.documentDirectory}SQLite/backups/`;
+const BACKUPS_TO_KEEP = 5;
+
+/**
+ * Copia `cashtrack.db` a SQLite/backups/ ANTES de correr migraciones nuevas
+ * (típicamente tras una actualización OTA que trae schema nuevo). El nombre
+ * arranca con el timestamp ISO para que el orden lexicográfico sea
+ * cronológico. Best-effort: si falla se loguea y la migración continúa —
+ * mejor app funcionando que app bloqueada por un backup fallido.
+ */
+async function backupBeforeMigrations(
+  db: SQLiteDatabase,
+  currentVersion: number,
+): Promise<void> {
+  try {
+    // Volcamos el WAL al archivo principal para copiar un snapshot consistente
+    // (somos la única conexión y todavía no escribimos nada).
+    await db.execAsync('PRAGMA wal_checkpoint(FULL);').catch(() => null);
+
+    const dbPath = `${FileSystem.documentDirectory}SQLite/${DB_NAME}`;
+    const info = await FileSystem.getInfoAsync(dbPath);
+    if (!info.exists) return;
+
+    await FileSystem.makeDirectoryAsync(BACKUPS_DIR, { intermediates: true }).catch(() => null);
+    const stamp = new Date().toISOString().slice(0, 19).replace(/[:T]/g, '-');
+    await FileSystem.copyAsync({
+      from: dbPath,
+      to: `${BACKUPS_DIR}${stamp}-v${currentVersion}-cashtrack.db`,
+    });
+
+    // Retención: conservar sólo los últimos BACKUPS_TO_KEEP.
+    const files = await FileSystem.readDirectoryAsync(BACKUPS_DIR);
+    const backups = files.filter((f) => f.endsWith('-cashtrack.db')).sort();
+    while (backups.length > BACKUPS_TO_KEEP) {
+      const oldest = backups.shift()!;
+      await FileSystem.deleteAsync(`${BACKUPS_DIR}${oldest}`, { idempotent: true });
+    }
+    console.log(`[db] backup pre-migración creado (v${currentVersion})`);
+  } catch (err) {
+    console.warn('[db] backup pre-migración falló (se continúa igual):', err);
+  }
+}
+
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
   const row = await db.getFirstAsync<{ user_version: number }>(
     'PRAGMA user_version',
   );
   const currentVersion = row?.user_version ?? 0;
+
+  // Hay migraciones pendientes sobre una base con datos → resguardo primero.
+  // currentVersion === 0 es instalación fresca: no hay nada que respaldar.
+  const latest = MIGRATIONS[MIGRATIONS.length - 1].version;
+  if (currentVersion > 0 && currentVersion < latest) {
+    await backupBeforeMigrations(db, currentVersion);
+  }
 
   for (const migration of MIGRATIONS) {
     if (migration.version > currentVersion) {

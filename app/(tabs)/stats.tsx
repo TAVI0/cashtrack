@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect } from 'react';
+import { useState, useCallback, useEffect, useRef } from 'react';
 import {
   View,
   Text,
@@ -18,6 +18,7 @@ import {
   type MonthTrend,
 } from '../../lib/receipts';
 import { listBudgets, type Budget } from '../../lib/budgetsRepo';
+import { getVersions, versionsEqual, type DataVersions } from '../../lib/dataVersion';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { colors, chartPalette, chartResidualColor } from '../../lib/theme';
 import { formatMoney } from '../../lib/format';
@@ -54,9 +55,14 @@ export default function StatsScreen() {
   const [monthSpendByTag, setMonthSpendByTag] = useState<Record<string, number>>({});
   const [reloadToken, setReloadToken] = useState(0);
 
-  // Refresh everything whenever the screen regains focus.
+  // Recarga al recuperar el focus SOLO si los datos cambiaron desde la última
+  // carga (versión bumpeada por alguna mutación). Sin cambios → cero setState.
+  const lastLoadedRef = useRef<DataVersions | null>(null);
   useFocusEffect(
     useCallback(() => {
+      const v = getVersions();
+      if (versionsEqual(lastLoadedRef.current, v)) return;
+      lastLoadedRef.current = v;
       setReloadToken((t) => t + 1);
     }, []),
   );
@@ -89,12 +95,17 @@ export default function StatsScreen() {
   }, [reloadToken]);
 
   // Breakdown reacts to the selected tag, month (and focus).
+  const hasBreakdownRef = useRef(false);
   useEffect(() => {
     let active = true;
-    setLoading(true);
+    // Spinner sólo cuando no hay nada para mostrar (primera carga); los
+    // refetch por datos cambiados o cambio de filtro son silenciosos.
+    if (!hasBreakdownRef.current) setLoading(true);
     getSpendByTag(selectedTag, selectedMonth ?? undefined)
       .then((b) => {
-        if (active) setBreakdown(b);
+        if (!active) return;
+        setBreakdown(b);
+        hasBreakdownRef.current = true;
       })
       .catch(() => null)
       .finally(() => {

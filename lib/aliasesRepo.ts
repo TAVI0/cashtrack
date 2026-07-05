@@ -11,6 +11,7 @@ import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
 import { parseTags, serializeTags } from './json';
+import { bumpVersion } from './dataVersion';
 
 export interface Alias {
   id: string;
@@ -52,24 +53,28 @@ export async function createAlias(alias: string): Promise<Alias> {
     `INSERT INTO aliases (id, alias, created_at, tags) VALUES (?, ?, ?, ?)`,
     [id, alias.trim(), now, serializeTags([])],
   );
+  bumpVersion('catalog');
   return { id, alias: alias.trim(), created_at: now, tags: [] };
 }
 
 export async function renameAlias(id: string, newAlias: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`UPDATE aliases SET alias = ? WHERE id = ?`, [newAlias.trim(), id]);
+  bumpVersion('catalog');
 }
 
 /** Reemplaza el set completo de tags asociadas a un alias (no es un merge). */
 export async function setAliasTags(id: string, tags: string[]): Promise<void> {
   const db = await getDb();
   await db.runAsync(`UPDATE aliases SET tags = ? WHERE id = ?`, [serializeTags(tags), id]);
+  bumpVersion('catalog');
 }
 
 export async function deleteAlias(id: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`DELETE FROM aliases WHERE id = ?`, [id]);
   // alias_names cascade via FK
+  bumpVersion('catalog');
 }
 
 export async function addNameToAlias(aliasId: string, name: string): Promise<void> {
@@ -80,6 +85,7 @@ export async function addNameToAlias(aliasId: string, name: string): Promise<voi
     `INSERT OR REPLACE INTO alias_names (alias_id, name_normalized, original_name) VALUES (?, ?, ?)`,
     [aliasId, normalized, name.trim()],
   );
+  bumpVersion('catalog');
 }
 
 export async function removeNameFromAlias(aliasId: string, normalized: string): Promise<void> {
@@ -88,6 +94,7 @@ export async function removeNameFromAlias(aliasId: string, normalized: string): 
     `DELETE FROM alias_names WHERE alias_id = ? AND name_normalized = ?`,
     [aliasId, normalized],
   );
+  bumpVersion('catalog');
 }
 
 /**

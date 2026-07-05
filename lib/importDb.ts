@@ -22,6 +22,7 @@ import * as DocumentPicker from 'expo-document-picker';
 import * as FileSystem from 'expo-file-system/legacy';
 import JSZip from 'jszip';
 import { closeDb, getDb, DB_NAME } from './db';
+import { bumpAll } from './dataVersion';
 
 const SQLITE_DIR = `${FileSystem.documentDirectory}SQLite/`;
 const DB_PATH = `${SQLITE_DIR}${DB_NAME}`;
@@ -187,6 +188,7 @@ export async function importDatabase(): Promise<ImportResult> {
   const head = await readHead(uri, 4);
   if (head.startsWith(ZIP_MAGIC_PREFIX)) {
     await importFromZip(uri);
+    bumpAll(); // se reemplazó la base entera → invalidar todos los caches
     return { status: 'imported' };
   }
 
@@ -195,5 +197,6 @@ export async function importDatabase(): Promise<ImportResult> {
   }
 
   await withDbReplace(() => FileSystem.copyAsync({ from: uri, to: DB_PATH }));
+  bumpAll(); // se reemplazó la base entera → invalidar todos los caches
   return { status: 'imported' };
 }

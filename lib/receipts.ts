@@ -4,6 +4,7 @@ import { getDb } from './db';
 import { serializeTags, serializeExtraData, parseTags, parseExtraData } from './json';
 import { findTagByName } from './tagsRepo';
 import { getAliasTagsForName } from './aliasesRepo';
+import { bumpVersion } from './dataVersion';
 import type { ExtractedReceipt, Receipt, Status } from './types';
 
 // ---------------------------------------------------------------------------
@@ -146,6 +147,7 @@ export async function insertReceipt(
     }
   });
 
+  bumpVersion('receipts');
   return { id, status, needsReview };
 }
 
@@ -227,6 +229,7 @@ export async function updateReceipt(id: string, patch: Partial<Receipt>): Promis
   if (result.changes === 0) {
     throw new Error(`updateReceipt: no receipt found with id=${id}`);
   }
+  bumpVersion('receipts');
 }
 
 // ---------------------------------------------------------------------------
@@ -266,6 +269,7 @@ export async function confirmReceipt(id: string): Promise<void> {
     );
     await db.runAsync(`DELETE FROM pending_reviews WHERE receipt_id = ?`, [id]);
   });
+  bumpVersion('receipts');
 }
 
 export async function ignoreReceipt(id: string): Promise<void> {
@@ -278,6 +282,7 @@ export async function ignoreReceipt(id: string): Promise<void> {
     );
     await db.runAsync(`DELETE FROM pending_reviews WHERE receipt_id = ?`, [id]);
   });
+  bumpVersion('receipts');
 }
 
 // ---------------------------------------------------------------------------
@@ -471,6 +476,7 @@ export async function restoreReceipt(id: string): Promise<void> {
       [uuidv4(), id, now],
     );
   });
+  bumpVersion('receipts');
 }
 
 // ---------------------------------------------------------------------------
@@ -547,6 +553,7 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
     ],
   );
 
+  bumpVersion('receipts');
   return { id };
 }
 
@@ -898,6 +905,7 @@ export async function clearAllReceipts(): Promise<void> {
     await db.runAsync('DELETE FROM pending_reviews', []);
     await db.runAsync('DELETE FROM receipts', []);
   });
+  bumpVersion('receipts');
 }
 
 // ---------------------------------------------------------------------------

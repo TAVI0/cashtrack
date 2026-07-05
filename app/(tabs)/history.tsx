@@ -13,6 +13,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
 import { listReceipts, listPending, listAllUsedTags } from '../../lib/receipts';
+import { getVersions, versionsEqual, type DataVersions } from '../../lib/dataVersion';
 import ReceiptCard from '../../components/ReceiptCard';
 import type { Receipt, Status } from '../../lib/types';
 
@@ -131,9 +132,19 @@ export default function HistoryScreen() {
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
+  // Versión de datos de la última carga exitosa. Si al recuperar el focus la
+  // versión no cambió, no se refetchea nada (cero setState → cero re-render →
+  // el scroll queda intacto). El spinner sólo aparece en la PRIMERA carga;
+  // los refetch posteriores son silenciosos para no desmontar la FlatList.
+  const lastLoadedRef = useRef<DataVersions | null>(null);
+  const hasDataRef = useRef(false);
+
   const load = useCallback(async (isRefresh = false) => {
+    // Snapshot ANTES de las queries: si una mutación entra en el medio, el
+    // próximo focus detecta el delta y recarga igual.
+    const versions = getVersions();
     if (isRefresh) setRefreshing(true);
-    else setLoading(true);
+    else if (!hasDataRef.current) setLoading(true);
     try {
       const [rows, pendings, usedTags] = await Promise.all([
         listReceipts({ limit: 200 }),
@@ -143,6 +154,8 @@ export default function HistoryScreen() {
       setReceipts(rows);
       setPendingCount(pendings.length);
       setAvailableTags(usedTags);
+      hasDataRef.current = true;
+      lastLoadedRef.current = versions; // sólo en éxito → un fallo reintenta
     } finally {
       if (isRefresh) setRefreshing(false);
       else setLoading(false);
@@ -151,6 +164,7 @@ export default function HistoryScreen() {
 
   useFocusEffect(
     useCallback(() => {
+      if (versionsEqual(lastLoadedRef.current, getVersions())) return;
       load();
     }, [load]),
   );

@@ -10,11 +10,13 @@
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
+import { parseTags, serializeTags } from './json';
 
 export interface Alias {
   id: string;
   alias: string;
   created_at: string;
+  tags: string[];
 }
 
 export interface AliasWithNames extends Alias {
@@ -27,7 +29,7 @@ export function normalizeName(name: string): string {
 
 export async function listAliases(): Promise<AliasWithNames[]> {
   const db = await getDb();
-  const aliases = await db.getAllAsync<Alias>(
+  const aliases = await db.getAllAsync<{ id: string; alias: string; created_at: string; tags: string | null }>(
     `SELECT * FROM aliases ORDER BY alias COLLATE NOCASE ASC`,
     [],
   );
@@ -37,7 +39,7 @@ export async function listAliases(): Promise<AliasWithNames[]> {
       `SELECT name_normalized, original_name FROM alias_names WHERE alias_id = ? ORDER BY original_name ASC`,
       [a.id],
     );
-    result.push({ ...a, names });
+    result.push({ ...a, tags: parseTags(a.tags), names });
   }
   return result;
 }
@@ -47,15 +49,21 @@ export async function createAlias(alias: string): Promise<Alias> {
   const id = uuidv4();
   const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO aliases (id, alias, created_at) VALUES (?, ?, ?)`,
-    [id, alias.trim(), now],
+    `INSERT INTO aliases (id, alias, created_at, tags) VALUES (?, ?, ?, ?)`,
+    [id, alias.trim(), now, serializeTags([])],
   );
-  return { id, alias: alias.trim(), created_at: now };
+  return { id, alias: alias.trim(), created_at: now, tags: [] };
 }
 
 export async function renameAlias(id: string, newAlias: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(`UPDATE aliases SET alias = ? WHERE id = ?`, [newAlias.trim(), id]);
+}
+
+/** Reemplaza el set completo de tags asociadas a un alias (no es un merge). */
+export async function setAliasTags(id: string, tags: string[]): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(`UPDATE aliases SET tags = ? WHERE id = ?`, [serializeTags(tags), id]);
 }
 
 export async function deleteAlias(id: string): Promise<void> {
@@ -80,6 +88,26 @@ export async function removeNameFromAlias(aliasId: string, normalized: string): 
     `DELETE FROM alias_names WHERE alias_id = ? AND name_normalized = ?`,
     [aliasId, normalized],
   );
+}
+
+/**
+ * Devuelve las tags configuradas manualmente (Configuración → Alias) para el
+ * alias al que resuelve `name` (case-insensitive), o [] si no matchea ninguno.
+ * Se usa en la captura para auto-aplicar las tags que el usuario asoció al
+ * alias — reemplaza el auto-learn anterior.
+ */
+export async function getAliasTagsForName(name: string | null | undefined): Promise<string[]> {
+  const trimmed = name?.trim();
+  if (!trimmed) return [];
+  const db = await getDb();
+  const row = await db.getFirstAsync<{ tags: string | null }>(
+    `SELECT a.tags as tags
+     FROM alias_names an
+     JOIN aliases a ON a.id = an.alias_id
+     WHERE an.name_normalized = ?`,
+    [normalizeName(trimmed)],
+  );
+  return row ? parseTags(row.tags) : [];
 }
 
 /**

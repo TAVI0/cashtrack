@@ -3,6 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
 import { serializeTags, serializeExtraData, parseTags, parseExtraData } from './json';
 import { findTagByName } from './tagsRepo';
+import { getAliasTagsForName } from './aliasesRepo';
 import type { ExtractedReceipt, Receipt, Status } from './types';
 
 // ---------------------------------------------------------------------------
@@ -62,12 +63,12 @@ export async function insertReceipt(
     }
   }
 
-  // Sugerencias de Claude: sólo se suman si matchean una tag existente
-  // (case-insensitive). Las que no matchean se descartan silenciosamente.
-  const rawCandidates: string[] = [
-    ...(extracted.category_suggestion ? [extracted.category_suggestion] : []),
-    ...(extracted.tags_suggestion ?? []),
-  ].map((s) => s.trim()).filter(Boolean);
+  // Tags configuradas a mano por el usuario para el Alias al que resuelve la
+  // contraparte (Configuración → Alias). Es la ÚNICA fuente de auto-tagging —
+  // ya no se auto-matchean category_suggestion/tags_suggestion de Claude.
+  const rawCandidates: string[] = (await getAliasTagsForName(extracted.counterparty_name))
+    .map((s) => s.trim())
+    .filter(Boolean);
   for (const candidate of rawCandidates) {
     const tag = await findTagByName(candidate);
     if (tag && !matchedTagNames.some((x) => x.toLowerCase() === tag.name.toLowerCase())) {

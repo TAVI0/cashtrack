@@ -133,6 +133,24 @@ Categorías por defecto a insertar en seed:
 
 ---
 
+### Tags automáticas por Alias (migración v10 — reemplaza el intento de auto-learn de v9)
+
+La tabla `aliases` (§ arriba, migración v5) tiene una columna `tags` (TEXT, JSON array).
+El usuario asocia manualmente una o más tags a cada alias desde Configuración → Alias
+(no hay aprendizaje automático ni keywords sembradas — decisión explícita del usuario:
+"quiero la gestión de tags por alias manual, no que aprenda sola").
+
+Al insertar un comprobante, `counterparty_name` se resuelve contra `alias_names` (igual que
+para mostrar el alias en el detalle) y, si matchea un alias, sus `tags` configuradas se
+auto-aplican como candidatas (mismo criterio previo: sólo se suman si matchean una tag real
+existente). El usuario puede sacarlas en cualquier comprobante puntual sin que eso afecte
+la configuración del alias. Ya NO se auto-matchea `category_suggestion`/`tags_suggestion` de
+Claude — esos campos siguen viniendo en la extracción pero sólo se usan como referencia visual
+en debug, no se aplican solos.
+Ver `lib/aliasesRepo.ts` (`setAliasTags`, `getAliasTagsForName`).
+
+---
+
 ### Tabla: `pending_reviews` — cola de comprobantes sin clasificar
 
 ```sql

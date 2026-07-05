@@ -19,7 +19,6 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listLookups, type LookupValue } from '../../lib/lookups';
-import { findOrCreateTag } from '../../lib/tagsRepo';
 import {
   listAliases,
   createAlias,
@@ -108,9 +107,6 @@ export default function ReceiptDetailScreen() {
   const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
   const [documentTypes, setDocumentTypes] = useState<LookupValue[]>([]);
 
-  // Tag suggestion chip state (from ai_raw_response)
-  const [tagSuggestion, setTagSuggestion] = useState<string | null>(null);
-
   // Alias state
   const [aliases, setAliases] = useState<AliasWithNames[]>([]);
   const [aliasResolver, setAliasResolver] = useState<((n: string | null | undefined) => string | null)>(() => () => null);
@@ -161,19 +157,6 @@ export default function ReceiptDetailScreen() {
         setPaymentType(r.payment_type ?? '');
         setDocumentType(r.document_type ?? '');
         setDescription(r.description ?? '');
-
-        // Tag suggestion chip: show if category_suggestion isn't already in tags
-        if (r.ai_raw_response) {
-          try {
-            const parsed = JSON.parse(r.ai_raw_response) as { category_suggestion?: string | null };
-            const suggestion = parsed.category_suggestion?.trim() ?? null;
-            if (suggestion && !(r.tags ?? []).some((t) => t.toLowerCase() === suggestion.toLowerCase())) {
-              setTagSuggestion(suggestion);
-            }
-          } catch {
-            // ignore malformed JSON
-          }
-        }
       })
       .finally(() => setLoading(false));
     reloadAliases();
@@ -245,21 +228,6 @@ export default function ReceiptDetailScreen() {
       reloadAliases();
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
-    }
-  }
-
-  async function handleAddSuggestedTag() {
-    if (!tagSuggestion) return;
-    try {
-      // Crea la tag en la lista global si todavía no existe (case-insensitive).
-      const tag = await findOrCreateTag(tagSuggestion);
-      if (!tags.some((t) => t.toLowerCase() === tag.name.toLowerCase())) {
-        setTags([...tags, tag.name]);
-      }
-    } catch (err) {
-      console.warn('[detail] no se pudo crear la tag sugerida', err);
-    } finally {
-      setTagSuggestion(null);
     }
   }
 
@@ -557,19 +525,6 @@ export default function ReceiptDetailScreen() {
         />
 
         <Text style={styles.label}>Etiquetas</Text>
-
-        {/* Tag suggestion chip from Claude */}
-        {tagSuggestion && (
-          <TouchableOpacity
-            style={styles.suggestionChip}
-            onPress={handleAddSuggestedTag}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.suggestionChipText}>
-              Claude sugirió: <Text style={styles.suggestionChipBold}>{tagSuggestion}</Text> — agregar como etiqueta
-            </Text>
-          </TouchableOpacity>
-        )}
 
         <TagPicker selected={tags} onChange={setTags} />
 
@@ -904,22 +859,6 @@ const styles = StyleSheet.create({
     width: '100%',
     height: Platform.OS === 'android' ? 52 : undefined,
     color: colors.text,
-  },
-  suggestionChip: {
-    backgroundColor: colors.statusPendingBg,
-    borderWidth: 1,
-    borderColor: colors.statusPendingText,
-    borderRadius: 8,
-    paddingHorizontal: 12,
-    paddingVertical: 8,
-    marginBottom: 8,
-  },
-  suggestionChipText: {
-    fontSize: 13,
-    color: colors.statusPendingText,
-  },
-  suggestionChipBold: {
-    fontWeight: '700',
   },
   actions: {
     gap: 12,

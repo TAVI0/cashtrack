@@ -107,6 +107,8 @@ const MIGRATIONS: Migration[] = [
   { version: 6, up: migrateV6 },
   { version: 7, up: migrateV7 },
   { version: 8, up: migrateV8 },
+  { version: 9, up: migrateV9 },
+  { version: 10, up: migrateV10 },
 ];
 
 async function runMigrations(db: SQLiteDatabase): Promise<void> {
@@ -411,4 +413,63 @@ async function migrateV8(db: SQLiteDatabase): Promise<void> {
       updated_at          TEXT NOT NULL
     );
   `);
+}
+
+/**
+ * Migration v9 — tabla `alias_tags`: aprende qué tags corresponden a cada
+ * alias/contraparte (ej: "verduleria.pepe" → ["Comida y bebida"]) para
+ * autocompletar tags en futuros comprobantes con ese mismo alias.
+ * Se siembra con algunos matcheos comunes por palabra clave del alias.
+ */
+async function migrateV9(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS alias_tags (
+      alias      TEXT PRIMARY KEY COLLATE NOCASE,
+      tags       TEXT NOT NULL,
+      created_at TEXT NOT NULL,
+      updated_at TEXT NOT NULL
+    );
+  `);
+
+  // Seed de keywords comunes → tag por defecto (nombres de DEFAULT_CATEGORIES).
+  // El usuario puede sacar la tag sugerida si no corresponde; además, cada
+  // vez que confirma tags sobre un alias exacto, esa asociación se refuerza
+  // (ver lib/aliasTags.ts::learnAliasTags).
+  const now = new Date().toISOString();
+  const seeds: Array<{ keyword: string; tag: string }> = [
+    { keyword: 'supermercado', tag: 'Alimentación' },
+    { keyword: 'verduleria', tag: 'Alimentación' },
+    { keyword: 'verdulería', tag: 'Alimentación' },
+    { keyword: 'almacen', tag: 'Alimentación' },
+    { keyword: 'almacén', tag: 'Alimentación' },
+    { keyword: 'dietetica', tag: 'Alimentación' },
+    { keyword: 'dietética', tag: 'Alimentación' },
+    { keyword: 'carniceria', tag: 'Alimentación' },
+    { keyword: 'carnicería', tag: 'Alimentación' },
+    { keyword: 'panaderia', tag: 'Alimentación' },
+    { keyword: 'panadería', tag: 'Alimentación' },
+    { keyword: 'internet', tag: 'Servicios' },
+    { keyword: 'fibra', tag: 'Servicios' },
+    { keyword: 'telefonia', tag: 'Servicios' },
+    { keyword: 'telefonía', tag: 'Servicios' },
+    { keyword: 'luz', tag: 'Servicios' },
+    { keyword: 'gas', tag: 'Servicios' },
+  ];
+  for (const seed of seeds) {
+    await db.runAsync(
+      `INSERT OR IGNORE INTO alias_tags (alias, tags, created_at, updated_at) VALUES (?, ?, ?, ?)`,
+      [seed.keyword, JSON.stringify([seed.tag]), now, now],
+    );
+  }
+}
+
+/**
+ * Migration v10 — reemplaza el auto-tagging por keyword/aprendizaje (v9) por
+ * asociación MANUAL: cada `alias` (tabla `aliases`, gestionada desde
+ * Configuración → Alias) tiene ahora su propia columna `tags`. El usuario
+ * elige a mano qué tags corresponden a cada alias; no se aprende solo.
+ */
+async function migrateV10(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`ALTER TABLE aliases ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';`);
+  await db.execAsync(`DROP TABLE IF EXISTS alias_tags;`);
 }

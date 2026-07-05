@@ -49,6 +49,18 @@ Ejemplos:
 Si el comprobante SÓLO muestra la plataforma y no a la otra persona/comercio (caso raro),
 dejá counterparty_name = null y poné needs_review: true.
 
+REGLA CRÍTICA — "TRANSFERENCIA ENVIADA" ES SIEMPRE EGRESO:
+
+Prestá mucha atención al verbo que usa el comprobante, no sólo a la palabra "transferencia":
+- "Transferencia ENVIADA", "Envío de dinero", "Pago enviado", "Le enviaste a…" →
+  el usuario ENVIÓ la plata → payment_type = "egreso".
+- "Transferencia RECIBIDA", "Dinero recibido", "Te enviaron", "Ingreso" →
+  el usuario RECIBIÓ la plata → payment_type = "ingreso".
+
+NUNCA marques como "ingreso" un comprobante que dice "enviada"/"enviado" sólo porque
+la palabra "transferencia" aparece — el verbo (enviada vs recibida) es lo que define
+la dirección del dinero, no el sustantivo.
+
 REGLA CRÍTICA — FORMATO DE NÚMEROS ARGENTINOS (leer dos veces):
 
 Los comprobantes argentinos usan formato europeo, OPUESTO al inglés/US:

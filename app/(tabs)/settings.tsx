@@ -52,8 +52,10 @@ import {
   deleteAlias,
   addNameToAlias,
   removeNameFromAlias,
+  setAliasTags,
   type AliasWithNames,
 } from '../../lib/aliasesRepo';
+import TagPicker from '../../components/TagPicker';
 
 // ---------------------------------------------------------------------------
 // Generic edit modal
@@ -308,6 +310,12 @@ function AliasSection() {
     load();
   }
 
+  async function handleChangeAliasTags(item: AliasWithNames, nextTags: string[]) {
+    // Update optimista: evita que el TagPicker "salte" mientras se recarga.
+    setItems((prev) => prev.map((a) => (a.id === item.id ? { ...a, tags: nextTags } : a)));
+    await setAliasTags(item.id, nextTags);
+  }
+
   function confirmDeleteAlias(item: AliasWithNames) {
     Alert.alert(
       'Eliminar alias',
@@ -339,7 +347,8 @@ function AliasSection() {
     <CollapsibleSection title="Alias">
       <Text style={styles.helpText}>
         Asociá un nombre corto a varios emisores o destinatarios. Cuando un comprobante coincida,
-        se muestra el alias arriba y el nombre original al lado.
+        se muestra el alias arriba y el nombre original al lado. Las tags que le asignes a un alias
+        se aplican solas la próxima vez que aparezca (las podés sacar si en ese caso no corresponden).
       </Text>
       {items.map((item) => {
         const isOpen = expanded.has(item.id);
@@ -352,6 +361,9 @@ function AliasSection() {
                 </Text>
                 <Text style={styles.rowSubtext}>
                   {item.names.length} nombre{item.names.length === 1 ? '' : 's'}
+                  {item.tags.length > 0
+                    ? ` · ${item.tags.length} tag${item.tags.length === 1 ? '' : 's'}`
+                    : ''}
                 </Text>
               </TouchableOpacity>
               <TouchableOpacity onPress={() => setAliasModal({ mode: 'edit', item })} style={styles.trashBtn}>
@@ -385,6 +397,12 @@ function AliasSection() {
                   <Ionicons name="add" size={16} color={colors.accent} />
                   <Text style={styles.addBtnText}>Agregar nombre</Text>
                 </TouchableOpacity>
+
+                <Text style={styles.aliasTagsLabel}>Tags que se aplican solas</Text>
+                <TagPicker
+                  selected={item.tags}
+                  onChange={(next) => handleChangeAliasTags(item, next)}
+                />
               </View>
             )}
           </View>
@@ -1027,6 +1045,15 @@ const styles = StyleSheet.create({
     paddingLeft: 16,
     paddingBottom: 8,
     gap: 4,
+  },
+  aliasTagsLabel: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.4,
+    marginTop: 10,
+    marginBottom: 4,
   },
   nameRow: {
     flexDirection: 'row',

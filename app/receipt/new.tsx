@@ -8,7 +8,6 @@ import {
   Alert,
   ActivityIndicator,
   StyleSheet,
-  Platform,
   KeyboardAvoidingView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
@@ -22,6 +21,7 @@ export default function NewReceiptScreen() {
   const router = useRouter();
 
   const [saving, setSaving] = useState(false);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
   // Form fields
   const [receiptDate, setReceiptDate] = useState('');
@@ -59,10 +59,13 @@ export default function NewReceiptScreen() {
   }
 
   return (
+    // KAV "padding" en AMBAS plataformas (mismo sistema que CaptureModal):
+    // en Android edge-to-edge adjustResize no redimensiona, y "height" oscila.
+    // Se desactiva mientras el TagPicker está abierto (su modal trae su KAV).
     <KeyboardAvoidingView
       style={styles.kavWrapper}
-      behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-      enabled={Platform.OS === 'ios'}
+      behavior="padding"
+      enabled={!tagPickerOpen}
     >
     <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
       <View style={styles.header}>
@@ -82,7 +85,7 @@ export default function NewReceiptScreen() {
       />
 
       <Text style={styles.label}>Etiquetas</Text>
-      <TagPicker selected={tags} onChange={setTags} />
+      <TagPicker selected={tags} onChange={setTags} onOpenChange={setTagPickerOpen} />
 
       <Text style={styles.label}>Monto</Text>
       <TextInput

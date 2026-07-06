@@ -12,6 +12,7 @@ import {
   Platform,
   Modal,
   KeyboardAvoidingView,
+  PanResponder,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
@@ -35,6 +36,28 @@ import { colors } from '../../lib/theme';
 import { formatSignedAmount, formatMoney } from '../../lib/format';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import { useHideAmounts } from '../../lib/hideAmounts';
+import { getReceiptNav } from '../../lib/receiptNav';
+
+const TYPE_LABELS: Record<string, string> = {
+  ingreso: 'Ingreso',
+  egreso: 'Egreso',
+  devolucion: 'Devolución',
+  ajuste: 'Ajuste',
+};
+
+const STATUS_META: Record<string, { label: string; bg: string; fg: string }> = {
+  pending: { label: 'Pendiente', bg: colors.statusPendingBg, fg: colors.statusPendingText },
+  confirmed: { label: 'Confirmado', bg: colors.statusConfirmedBg, fg: colors.statusConfirmedText },
+  ignored: { label: 'Ignorado', bg: colors.statusIgnoredBg, fg: colors.statusIgnoredText },
+};
+
+/** 'YYYY-MM-DD' (+ hora opcional) → 'DD-MM-YYYY HH:mm' para el modo lectura. */
+function formatReadDate(date: string | null, time: string | null): string | null {
+  if (!date) return null;
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(date);
+  const d = m ? `${m[3]}-${m[2]}-${m[1]}` : date;
+  return time ? `${d} ${time}` : d;
+}
 
 /** snake_case → "Snake Case" */
 function formatExtraKey(k: string): string {
@@ -103,6 +126,11 @@ export default function ReceiptDetailScreen() {
   const [saving, setSaving] = useState(false);
   const [lightboxVisible, setLightboxVisible] = useState(false);
 
+  // Modo lectura por defecto; el lápiz pasa a edición. Desde captura se entra
+  // directo a editar porque el flujo pide revisar/corregir antes de confirmar.
+  const [editing, setEditing] = useState(isFromCapture);
+  const [tagPickerOpen, setTagPickerOpen] = useState(false);
+
   // Lookup data
   const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
   const [documentTypes, setDocumentTypes] = useState<LookupValue[]>([]);
@@ -132,8 +160,25 @@ export default function ReceiptDetailScreen() {
   const [documentType, setDocumentType] = useState('');
   const [description, setDescription] = useState('');
 
+  function applyReceipt(r: Receipt) {
+    setReceipt(r);
+    setReceiptDate(r.receipt_date ?? '');
+    setReceiptTime(r.receipt_time ?? '');
+    setAmount(r.amount !== null ? String(r.amount) : '');
+    setCurrency(r.currency ?? 'ARS');
+    setCounterpartyName(r.counterparty_name ?? '');
+    setPaymentPlatform(r.payment_platform ?? '');
+    setTags(r.tags ?? []);
+    setPaymentMethod(r.payment_method ?? '');
+    setPaymentType(r.payment_type ?? '');
+    setDocumentType(r.document_type ?? '');
+    setDescription(r.description ?? '');
+  }
+
+  // Se re-ejecuta cuando cambia el id (swipe anterior/siguiente hace replace).
   useEffect(() => {
     if (!id) return;
+    setLoading(true);
 
     Promise.all([
       getReceipt(id),
@@ -144,23 +189,40 @@ export default function ReceiptDetailScreen() {
         setPaymentMethods(pms);
         setDocumentTypes(dts);
 
-        if (!r) return;
-        setReceipt(r);
-        setReceiptDate(r.receipt_date ?? '');
-        setReceiptTime(r.receipt_time ?? '');
-        setAmount(r.amount !== null ? String(r.amount) : '');
-        setCurrency(r.currency ?? 'ARS');
-        setCounterpartyName(r.counterparty_name ?? '');
-        setPaymentPlatform(r.payment_platform ?? '');
-        setTags(r.tags ?? []);
-        setPaymentMethod(r.payment_method ?? '');
-        setPaymentType(r.payment_type ?? '');
-        setDocumentType(r.document_type ?? '');
-        setDescription(r.description ?? '');
+        if (!r) {
+          setReceipt(null);
+          return;
+        }
+        applyReceipt(r);
       })
       .finally(() => setLoading(false));
     reloadAliases();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  // Swipe horizontal (sólo en modo lectura) → comprobante anterior/siguiente
+  // según el orden de la lista desde la que se abrió el detalle.
+  const navInfo = useMemo(() => (id ? getReceiptNav(id) : null), [id]);
+
+  const panResponder = useMemo(
+    () =>
+      PanResponder.create({
+        // Sólo reclama gestos claramente horizontales para no pisar el scroll
+        // vertical ni los taps.
+        onMoveShouldSetPanResponder: (_evt, g) =>
+          Math.abs(g.dx) > 24 && Math.abs(g.dx) > Math.abs(g.dy) * 2,
+        onPanResponderTerminationRequest: () => true,
+        onPanResponderRelease: (_evt, g) => {
+          if (!navInfo) return;
+          if (g.dx <= -60 && navInfo.nextId) {
+            router.replace(`/receipt/${navInfo.nextId}`);
+          } else if (g.dx >= 60 && navInfo.prevId) {
+            router.replace(`/receipt/${navInfo.prevId}`);
+          }
+        },
+      }),
+    [navInfo, router],
+  );
 
   // ¿Hay ediciones sin guardar respecto del comprobante cargado?
   const isDirty = useMemo(() => {
@@ -202,7 +264,16 @@ export default function ReceiptDetailScreen() {
               navigation.dispatch(e.data.action);
             },
           },
-          { text: 'Guardar', onPress: () => { handleSave(); } },
+          {
+            text: 'Guardar',
+            onPress: async () => {
+              const ok = await persistFields();
+              if (ok) {
+                skipGuardRef.current = true;
+                navigation.dispatch(e.data.action);
+              }
+            },
+          },
         ],
       );
     });
@@ -231,8 +302,9 @@ export default function ReceiptDetailScreen() {
     }
   }
 
-  async function handleSave() {
-    if (!id) return;
+  /** Persiste los campos editables. Devuelve true si guardó sin error. */
+  async function persistFields(): Promise<boolean> {
+    if (!id) return false;
     setSaving(true);
     try {
       const parsedAmount = amount !== '' ? parseFloat(amount) : null;
@@ -249,33 +321,54 @@ export default function ReceiptDetailScreen() {
         document_type: documentType || null,
         description: description || null,
       });
-      skipGuardRef.current = true;
-      router.back();
+      return true;
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
+      return false;
     } finally {
       setSaving(false);
     }
   }
 
+  async function handleSave() {
+    const ok = await persistFields();
+    if (!ok || !id) return;
+    if (isFromCapture) {
+      // Flujo de captura: guardar cierra el detalle como siempre.
+      skipGuardRef.current = true;
+      router.back();
+      return;
+    }
+    // Se llegó desde el modo lectura: refrescar y volver a lectura.
+    const fresh = await getReceipt(id);
+    if (fresh) applyReceipt(fresh);
+    setEditing(false);
+  }
+
+  function handleCancelEdit() {
+    if (!receipt) return;
+    if (isDirty) {
+      Alert.alert('Descartar cambios', '¿Descartar los cambios sin guardar?', [
+        { text: 'Seguir editando', style: 'cancel' },
+        {
+          text: 'Descartar',
+          style: 'destructive',
+          onPress: () => {
+            applyReceipt(receipt);
+            setEditing(false);
+          },
+        },
+      ]);
+      return;
+    }
+    setEditing(false);
+  }
+
   async function handleConfirm() {
-    if (!id) return;
+    const ok = await persistFields();
+    if (!ok || !id) return;
     setSaving(true);
     try {
-      const parsedAmount = amount !== '' ? parseFloat(amount) : null;
-      await updateReceipt(id, {
-        receipt_date: receiptDate || null,
-        receipt_time: receiptTime || null,
-        amount: isNaN(parsedAmount as number) ? null : parsedAmount,
-        currency: currency || null,
-        counterparty_name: counterpartyName || null,
-        payment_platform: paymentPlatform || null,
-        tags,
-        payment_method: paymentMethod || null,
-        payment_type: paymentType || null,
-        document_type: documentType || null,
-        description: description || null,
-      });
       await confirmReceipt(id);
       schedulePendingReminderIfNeeded().catch(() => null);
       skipGuardRef.current = true;
@@ -368,6 +461,8 @@ export default function ReceiptDetailScreen() {
         animationType="fade"
         onRequestClose={() => setAliasModal(null)}
       >
+        {/* KAV para que el input de nuevo alias quede visible con teclado. */}
+        <KeyboardAvoidingView style={{ flex: 1 }} behavior="padding">
         <TouchableOpacity
           style={styles.aliasBackdrop}
           activeOpacity={1}
@@ -430,6 +525,7 @@ export default function ReceiptDetailScreen() {
             </View>
           </TouchableOpacity>
         </TouchableOpacity>
+        </KeyboardAvoidingView>
       </Modal>
 
       {/* Image lightbox */}
@@ -461,13 +557,16 @@ export default function ReceiptDetailScreen() {
         </TouchableOpacity>
       </Modal>
 
-      {/* Android: adjustResize nativo maneja el teclado. El KAV con
-          behavior="height" reaccionaba a eventos globales del teclado y
-          corrompía la pantalla al abrir el TagPicker (modal encima). */}
+      {/* KAV "padding" en AMBAS plataformas (mismo sistema que CaptureModal):
+          en Android edge-to-edge adjustResize no redimensiona, y "height"
+          corrompía la pantalla al abrir el TagPicker (modal encima) — por eso
+          se desactiva mientras ese modal (que trae su propio KAV) esté abierto.
+          En modo lectura, el PanResponder habilita swipe anterior/siguiente. */}
       <KeyboardAvoidingView
         style={styles.kavWrapper}
-        behavior={Platform.OS === 'ios' ? 'padding' : undefined}
-        enabled={Platform.OS === 'ios'}
+        behavior="padding"
+        enabled={!tagPickerOpen}
+        {...(editing ? {} : panResponder.panHandlers)}
       >
       <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]} keyboardShouldPersistTaps="handled">
         {/* Banner post-captura */}
@@ -479,27 +578,48 @@ export default function ReceiptDetailScreen() {
           </View>
         )}
 
-        {/* Read-only header */}
-        <View style={styles.header}>
-          <Text style={styles.headerDate}>
-            Creado: {formatStamp(receipt.created_at)}
-          </Text>
-          {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
+        {/* Header: metadatos + lápiz (lectura) / ✕ (cancelar edición) */}
+        <View style={styles.headerRow}>
+          <View style={styles.headerInfo}>
             <Text style={styles.headerDate}>
-              Modificado: {formatStamp(receipt.updated_at)}
+              Creado: {formatStamp(receipt.created_at)}
+            </Text>
+            {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
+              <Text style={styles.headerDate}>
+                Modificado: {formatStamp(receipt.updated_at)}
+              </Text>
+            )}
+            {receipt.ai_confidence !== null && (
+              <Text style={styles.headerConf}>
+                Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
+              </Text>
+            )}
+          </View>
+          {!editing && navInfo && navInfo.index >= 0 && navInfo.total > 1 && (
+            <Text style={styles.navIndicator}>
+              ‹ {navInfo.index + 1}/{navInfo.total} ›
             </Text>
           )}
-          {receipt.ai_confidence !== null && (
-            <Text style={styles.headerConf}>
-              Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
-            </Text>
-          )}
+          <TouchableOpacity
+            style={styles.editToggle}
+            onPress={editing ? handleCancelEdit : () => setEditing(true)}
+            activeOpacity={0.7}
+          >
+            <Text style={styles.editToggleText}>{editing ? '✕' : '✏️'}</Text>
+          </TouchableOpacity>
         </View>
 
-        {/* Signed amount display */}
+        {/* Signed amount + estado */}
         <Text style={[styles.headerAmount, { color: signedAmountColor }]}>
           {hidden ? '••••••' : signedAmountText}
         </Text>
+        {STATUS_META[receipt.status] && (
+          <View style={[styles.statusChip, { backgroundColor: STATUS_META[receipt.status].bg }]}>
+            <Text style={[styles.statusChipText, { color: STATUS_META[receipt.status].fg }]}>
+              {STATUS_META[receipt.status].label}
+            </Text>
+          </View>
+        )}
 
         {/* Image thumbnail — tappable */}
         {receipt.image_uri ? (
@@ -512,7 +632,77 @@ export default function ReceiptDetailScreen() {
           </TouchableOpacity>
         ) : null}
 
-        {/* Editable fields */}
+        {!editing ? (
+          <>
+            {/* ---- Modo lectura ---- */}
+            {(receipt.tags?.length ?? 0) > 0 && (
+              <View style={styles.readTagsRow}>
+                {receipt.tags!.map((t) => (
+                  <View key={t} style={styles.readTagChip}>
+                    <Text style={styles.readTagChipText}>{t}</Text>
+                  </View>
+                ))}
+              </View>
+            )}
+            {(() => {
+              const aliasMatch = aliasResolver(receipt.counterparty_name);
+              const rows: Array<[string, string | null]> = [
+                [
+                  'Tipo de operación',
+                  receipt.payment_type
+                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
+                    : null,
+                ],
+                ['Fecha del comprobante', formatReadDate(receipt.receipt_date, receipt.receipt_time)],
+                [
+                  'Contraparte',
+                  receipt.counterparty_name
+                    ? aliasMatch
+                      ? `${receipt.counterparty_name}  ·  🏷 ${aliasMatch}`
+                      : receipt.counterparty_name
+                    : null,
+                ],
+                ['Plataforma / billetera', receipt.payment_platform],
+                [
+                  'Método de pago',
+                  receipt.payment_method
+                    ? paymentMethods.find((m) => m.value === receipt.payment_method)?.label ??
+                      receipt.payment_method
+                    : null,
+                ],
+                [
+                  'Tipo de documento',
+                  receipt.document_type
+                    ? documentTypes.find((d) => d.value === receipt.document_type)?.label ??
+                      receipt.document_type
+                    : null,
+                ],
+                ['Moneda', receipt.currency && receipt.currency !== 'ARS' ? receipt.currency : null],
+                ['Descripción', receipt.description],
+              ];
+              const present = rows.filter(([, v]) => v != null && v !== '');
+              if (present.length === 0) {
+                return (
+                  <Text style={styles.readEmpty}>
+                    Sin datos cargados. Tocá el lápiz para completar.
+                  </Text>
+                );
+              }
+              return (
+                <View style={styles.readCard}>
+                  {present.map(([k, v]) => (
+                    <View key={k} style={styles.extraRow}>
+                      <Text style={styles.extraKey}>{k}</Text>
+                      <Text style={styles.extraValue} selectable>{v}</Text>
+                    </View>
+                  ))}
+                </View>
+              );
+            })()}
+          </>
+        ) : (
+          <>
+        {/* ---- Modo edición ---- */}
         <Text style={styles.label}>Tipo de operación</Text>
         <TypeToggle value={paymentType} onChange={setPaymentType} />
 
@@ -526,7 +716,7 @@ export default function ReceiptDetailScreen() {
 
         <Text style={styles.label}>Etiquetas</Text>
 
-        <TagPicker selected={tags} onChange={setTags} />
+        <TagPicker selected={tags} onChange={setTags} onOpenChange={setTagPickerOpen} />
 
         <Text style={styles.label}>Monto</Text>
         <TextInput
@@ -615,6 +805,8 @@ export default function ReceiptDetailScreen() {
           numberOfLines={3}
           textAlignVertical="top"
         />
+          </>
+        )}
 
         {/* Más datos (read-only): campos estructurados que la IA extrae y
             normalmente no se muestran, + el extra_data libre. Todo en un solo
@@ -665,14 +857,16 @@ export default function ReceiptDetailScreen() {
 
         {/* Actions */}
         <View style={styles.actions}>
-          <TouchableOpacity
-            style={[styles.btn, styles.btnPrimary, saving && styles.btnDisabled]}
-            onPress={handleSave}
-            disabled={saving}
-            activeOpacity={0.75}
-          >
-            <Text style={styles.btnPrimaryText}>Guardar cambios</Text>
-          </TouchableOpacity>
+          {editing && (
+            <TouchableOpacity
+              style={[styles.btn, styles.btnPrimary, saving && styles.btnDisabled]}
+              onPress={handleSave}
+              disabled={saving}
+              activeOpacity={0.75}
+            >
+              <Text style={styles.btnPrimaryText}>Guardar cambios</Text>
+            </TouchableOpacity>
+          )}
 
           {isPending && (
             <>
@@ -765,10 +959,35 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.textMuted,
   },
-  header: {
+  headerRow: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
+    alignItems: 'flex-start',
+    gap: 10,
     marginBottom: 8,
+  },
+  headerInfo: {
+    flex: 1,
+    gap: 2,
+  },
+  navIndicator: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
+    paddingTop: 9,
+  },
+  editToggle: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editToggleText: {
+    fontSize: 16,
+    color: colors.text,
   },
   headerDate: {
     fontSize: 12,
@@ -781,7 +1000,49 @@ const styles = StyleSheet.create({
   headerAmount: {
     fontSize: 28,
     fontWeight: '700',
+    marginBottom: 6,
+  },
+  statusChip: {
+    alignSelf: 'flex-start',
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 4,
     marginBottom: 16,
+  },
+  statusChipText: {
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  readTagsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 8,
+    marginBottom: 12,
+  },
+  readTagChip: {
+    backgroundColor: colors.accent,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+  },
+  readTagChipText: {
+    fontSize: 13,
+    color: colors.accentText,
+    fontWeight: '600',
+  },
+  readCard: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 8,
+    backgroundColor: colors.bgElevated,
+    paddingHorizontal: 12,
+    paddingVertical: 4,
+  },
+  readEmpty: {
+    fontSize: 14,
+    color: colors.textMuted,
+    fontStyle: 'italic',
+    marginTop: 8,
   },
   image: {
     width: '100%',

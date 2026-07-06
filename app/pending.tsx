@@ -10,6 +10,7 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { colors } from '../lib/theme';
 import { listPending } from '../lib/receipts';
 import ReceiptCard from '../components/ReceiptCard';
+import { setReceiptNavIds } from '../lib/receiptNav';
 import type { PendingReceipt } from '../lib/receipts';
 
 export default function PendingScreen() {
@@ -50,7 +51,10 @@ export default function PendingScreen() {
             <ReceiptCard
               receipt={item}
               subtitle={item.reason}
-              onPress={() => router.push(`/receipt/${item.id}`)}
+              onPress={() => {
+                setReceiptNavIds(items.map((i) => i.id));
+                router.push(`/receipt/${item.id}`);
+              }}
             />
           )}
           contentContainerStyle={styles.list}

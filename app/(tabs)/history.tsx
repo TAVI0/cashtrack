@@ -17,6 +17,7 @@ import { useHideAmounts } from '../../lib/hideAmounts';
 import { listReceipts, listPending, listAllUsedTags } from '../../lib/receipts';
 import { getVersions, versionsEqual, type DataVersions } from '../../lib/dataVersion';
 import ReceiptCard from '../../components/ReceiptCard';
+import { setReceiptNavIds } from '../../lib/receiptNav';
 import type { Receipt, Status } from '../../lib/types';
 
 type Filter = 'all' | Status;
@@ -513,7 +514,12 @@ export default function HistoryScreen() {
             ) : (
               <ReceiptCard
                 receipt={item.receipt}
-                onPress={() => router.push(`/receipt/${item.receipt.id}`)}
+                onPress={() => {
+                  // El detalle usa este orden (filtrado + ordenado, incluye
+                  // días colapsados) para el swipe anterior/siguiente.
+                  setReceiptNavIds(visible.map((r) => r.id));
+                  router.push(`/receipt/${item.receipt.id}`);
+                }}
               />
             )
           }

@@ -31,7 +31,9 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
   const aliasMatch = resolveAlias(receipt.counterparty_name);
   const displayName = aliasMatch ?? rawName;
   const originalName = aliasMatch ? rawName : null;
-  const dateStr = receipt.receipt_date ?? receipt.created_at.slice(0, 10);
+  const isoDate = receipt.receipt_date ?? receipt.created_at.slice(0, 10);
+  const m = /^(\d{4})-(\d{2})-(\d{2})$/.exec(isoDate);
+  const dateStr = m ? `${m[3]}-${m[2]}-${m[1]}` : isoDate;
   const timeStr = receipt.receipt_time ?? null;
   const dateTimeStr = timeStr ? `${dateStr} · ${timeStr}` : dateStr;
   const { text: amountText, color: amountColor } = formatSignedAmount(receipt);
@@ -48,7 +50,11 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
   const statusColors = STATUS_COLOR[receipt.status];
 
   return (
-    <TouchableOpacity style={styles.card} onPress={onPress} activeOpacity={0.75}>
+    <TouchableOpacity
+      style={[styles.card, receipt.status === 'ignored' && styles.cardIgnored]}
+      onPress={onPress}
+      activeOpacity={0.75}
+    >
       <View style={styles.row}>
         <View style={styles.dateCategoryRow}>
           <Text style={styles.date}>{dateTimeStr}</Text>
@@ -71,20 +77,23 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
         ) : null}
       </View>
 
-      <View style={styles.nameRow}>
-        <Text style={styles.name} numberOfLines={1}>
-          {displayName}
-        </Text>
-        {originalName ? (
-          <Text style={styles.originalName} numberOfLines={1}>
-            {originalName}
+      {/* Nombre a la izquierda, monto a la derecha: se escanea la lista de un
+          vistazo como un resumen bancario. */}
+      <View style={styles.mainRow}>
+        <View style={styles.nameCol}>
+          <Text style={styles.name} numberOfLines={1}>
+            {displayName}
           </Text>
-        ) : null}
+          {originalName ? (
+            <Text style={styles.originalName} numberOfLines={1}>
+              {originalName}
+            </Text>
+          ) : null}
+        </View>
+        <Text style={[styles.amount, { color: amountColor }]}>
+          {hidden ? '••••••' : amountText}
+        </Text>
       </View>
-
-      <Text style={[styles.amount, { color: amountColor }]}>
-        {hidden ? '••••••' : amountText}
-      </Text>
 
       {displaySubtitle ? (
         <Text style={styles.subtitle} numberOfLines={2}>
@@ -133,26 +142,31 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
-  nameRow: {
+  cardIgnored: {
+    opacity: 0.55,
+  },
+  mainRow: {
     flexDirection: 'row',
-    alignItems: 'baseline',
-    gap: 8,
+    alignItems: 'center',
+    gap: 12,
+  },
+  nameCol: {
+    flex: 1,
   },
   name: {
     fontSize: 16,
     fontWeight: '600',
     color: colors.text,
-    flexShrink: 0,
   },
   originalName: {
-    flex: 1,
     fontSize: 11,
     color: colors.textMuted,
-    textAlign: 'right',
+    marginTop: 1,
   },
   amount: {
-    fontSize: 15,
+    fontSize: 16,
     fontWeight: '700',
+    flexShrink: 0,
   },
   category: {
     fontSize: 12,

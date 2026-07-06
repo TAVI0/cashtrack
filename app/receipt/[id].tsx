@@ -15,6 +15,7 @@ import {
   PanResponder,
 } from 'react-native';
 import { Picker } from '@react-native-picker/picker';
+import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
@@ -130,6 +131,23 @@ export default function ReceiptDetailScreen() {
   // directo a editar porque el flujo pide revisar/corregir antes de confirmar.
   const [editing, setEditing] = useState(isFromCapture);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
+
+  // Relación de aspecto real de la imagen (ancho/alto). Casi siempre es una
+  // captura de pantalla de celular (vertical, ~0.46): se muestra alta y
+  // angosta en vez de aplastada en una franja horizontal.
+  const [imgAspect, setImgAspect] = useState<number | null>(null);
+  useEffect(() => {
+    const uri = receipt?.image_uri;
+    if (!uri) {
+      setImgAspect(null);
+      return;
+    }
+    Image.getSize(
+      uri,
+      (w, h) => setImgAspect(h > 0 ? w / h : null),
+      () => setImgAspect(null),
+    );
+  }, [receipt?.image_uri]);
 
   // Lookup data
   const [paymentMethods, setPaymentMethods] = useState<LookupValue[]>([]);
@@ -578,21 +596,41 @@ export default function ReceiptDetailScreen() {
           </View>
         )}
 
-        {/* Header: metadatos + lápiz (lectura) / ✕ (cancelar edición) */}
+        {/* Header: en lectura manda la fecha de la OPERACIÓN (cuándo se hizo
+            la transferencia); la de carga queda chiquita abajo. */}
         <View style={styles.headerRow}>
           <View style={styles.headerInfo}>
-            <Text style={styles.headerDate}>
-              Creado: {formatStamp(receipt.created_at)}
-            </Text>
-            {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
-              <Text style={styles.headerDate}>
-                Modificado: {formatStamp(receipt.updated_at)}
-              </Text>
-            )}
-            {receipt.ai_confidence !== null && (
-              <Text style={styles.headerConf}>
-                Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
-              </Text>
+            {!editing ? (
+              <>
+                <Text style={styles.readDateLabel}>Fecha de la operación</Text>
+                <Text style={styles.readDateBig}>
+                  {formatReadDate(receipt.receipt_date, receipt.receipt_time) ?? 'Sin fecha'}
+                </Text>
+                <Text style={styles.headerDate}>
+                  Cargado: {formatStamp(receipt.created_at)}
+                </Text>
+                {receipt.ai_confidence !== null && (
+                  <Text style={styles.headerConf}>
+                    Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
+                  </Text>
+                )}
+              </>
+            ) : (
+              <>
+                <Text style={styles.headerDate}>
+                  Creado: {formatStamp(receipt.created_at)}
+                </Text>
+                {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
+                  <Text style={styles.headerDate}>
+                    Modificado: {formatStamp(receipt.updated_at)}
+                  </Text>
+                )}
+                {receipt.ai_confidence !== null && (
+                  <Text style={styles.headerConf}>
+                    Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
+                  </Text>
+                )}
+              </>
             )}
           </View>
           {!editing && navInfo && navInfo.index >= 0 && navInfo.total > 1 && (
@@ -605,7 +643,11 @@ export default function ReceiptDetailScreen() {
             onPress={editing ? handleCancelEdit : () => setEditing(true)}
             activeOpacity={0.7}
           >
-            <Text style={styles.editToggleText}>{editing ? '✕' : '✏️'}</Text>
+            <Ionicons
+              name={editing ? 'close' : 'pencil'}
+              size={18}
+              color={editing ? colors.text : colors.accent}
+            />
           </TouchableOpacity>
         </View>
 
@@ -621,14 +663,25 @@ export default function ReceiptDetailScreen() {
           </View>
         )}
 
-        {/* Image thumbnail — tappable */}
+        {/* Imagen con su relación de aspecto real: vertical (captura de celu)
+            → alta y centrada; apaisada → ancho completo. Sin bandas vacías. */}
         {receipt.image_uri ? (
-          <TouchableOpacity onPress={() => setLightboxVisible(true)} activeOpacity={0.85}>
+          <TouchableOpacity
+            onPress={() => setLightboxVisible(true)}
+            activeOpacity={0.85}
+            style={styles.imageWrap}
+          >
             <Image
               source={{ uri: receipt.image_uri }}
-              style={styles.image}
-              resizeMode="contain"
+              style={[
+                styles.imageBase,
+                imgAspect === null || imgAspect < 0.9
+                  ? { height: 320, aspectRatio: imgAspect ?? 0.46 }
+                  : { width: '100%', aspectRatio: imgAspect },
+              ]}
+              resizeMode="cover"
             />
+            <Text style={styles.imageHint}>Tocar para ampliar</Text>
           </TouchableOpacity>
         ) : null}
 
@@ -646,14 +699,9 @@ export default function ReceiptDetailScreen() {
             )}
             {(() => {
               const aliasMatch = aliasResolver(receipt.counterparty_name);
-              const rows: Array<[string, string | null]> = [
-                [
-                  'Tipo de operación',
-                  receipt.payment_type
-                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
-                    : null,
-                ],
-                ['Fecha del comprobante', formatReadDate(receipt.receipt_date, receipt.receipt_time)],
+              // Ordenadas por importancia: quién, por dónde, cómo. La fecha de
+              // la operación vive en el header, no acá.
+              const rows: Array<[string, string | null, boolean?]> = [
                 [
                   'Contraparte',
                   receipt.counterparty_name
@@ -661,6 +709,7 @@ export default function ReceiptDetailScreen() {
                       ? `${receipt.counterparty_name}  ·  🏷 ${aliasMatch}`
                       : receipt.counterparty_name
                     : null,
+                  true,
                 ],
                 ['Plataforma / billetera', receipt.payment_platform],
                 [
@@ -668,6 +717,12 @@ export default function ReceiptDetailScreen() {
                   receipt.payment_method
                     ? paymentMethods.find((m) => m.value === receipt.payment_method)?.label ??
                       receipt.payment_method
+                    : null,
+                ],
+                [
+                  'Tipo de operación',
+                  receipt.payment_type
+                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
                     : null,
                 ],
                 [
@@ -690,10 +745,12 @@ export default function ReceiptDetailScreen() {
               }
               return (
                 <View style={styles.readCard}>
-                  {present.map(([k, v]) => (
+                  {present.map(([k, v, strong]) => (
                     <View key={k} style={styles.extraRow}>
                       <Text style={styles.extraKey}>{k}</Text>
-                      <Text style={styles.extraValue} selectable>{v}</Text>
+                      <Text style={[styles.extraValue, strong && styles.extraValueStrong]} selectable>
+                        {v}
+                      </Text>
                     </View>
                   ))}
                 </View>
@@ -985,10 +1042,6 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  editToggleText: {
-    fontSize: 16,
-    color: colors.text,
-  },
   headerDate: {
     fontSize: 12,
     color: colors.textMuted,
@@ -996,6 +1049,19 @@ const styles = StyleSheet.create({
   headerConf: {
     fontSize: 12,
     color: colors.textMuted,
+  },
+  readDateLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+  },
+  readDateBig: {
+    fontSize: 18,
+    fontWeight: '700',
+    color: colors.text,
+    marginBottom: 4,
   },
   headerAmount: {
     fontSize: 28,
@@ -1044,14 +1110,20 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     marginTop: 8,
   },
-  image: {
-    width: '100%',
-    height: 200,
-    borderRadius: 8,
+  imageWrap: {
+    alignItems: 'center',
     marginBottom: 16,
+    gap: 6,
+  },
+  imageBase: {
+    borderRadius: 12,
     backgroundColor: colors.bgElevated,
     borderWidth: 1,
     borderColor: colors.border,
+  },
+  imageHint: {
+    fontSize: 11,
+    color: colors.textMuted,
   },
   label: {
     fontSize: 13,
@@ -1098,6 +1170,10 @@ const styles = StyleSheet.create({
   extraValue: {
     fontSize: 14,
     color: colors.text,
+  },
+  extraValueStrong: {
+    fontSize: 16,
+    fontWeight: '600',
   },
   extraSubheader: {
     fontSize: 11,

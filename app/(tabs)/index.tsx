@@ -137,18 +137,19 @@ export default function DashboardScreen() {
       ) : (
         <>
           <View style={styles.grid}>
+            {/* El balance es EL dato del dashboard: primero y más grande. */}
+            <StatCard
+              label="Balance total"
+              value={formatMoney(stats.allTimeTotal, { signed: true, hidden })}
+              color={stats.allTimeTotal >= 0 ? colors.success : colors.danger}
+              wide
+            />
             <StatCard label="Total" value={String(stats.total)} />
             <StatCard
               label="Pendientes"
               value={String(stats.pending)}
               color={stats.pending > 0 ? colors.statusPendingText : colors.textMuted}
               onPress={() => router.push('/pending')}
-            />
-            <StatCard
-              label="Balance total"
-              value={formatMoney(stats.allTimeTotal, { signed: true, hidden })}
-              color={stats.allTimeTotal >= 0 ? colors.success : colors.danger}
-              wide
             />
           </View>
 
@@ -230,7 +231,7 @@ function StatCard({
   const inner = (
     <>
       <Text style={styles.cardLabel}>{label}</Text>
-      <Text style={[styles.cardValue, { color }]}>{value}</Text>
+      <Text style={[styles.cardValue, wide && styles.cardValueHero, { color }]}>{value}</Text>
     </>
   );
   if (onPress) {
@@ -302,6 +303,10 @@ const styles = StyleSheet.create({
   cardValue: {
     fontSize: 24,
     fontWeight: '700',
+  },
+  cardValueHero: {
+    fontSize: 32,
+    letterSpacing: -0.5,
   },
   section: {
     marginTop: 28,

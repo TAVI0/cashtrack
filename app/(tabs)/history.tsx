@@ -49,7 +49,15 @@ function sortReceipts(rows: Receipt[], key: SortKey, dir: SortDir): Receipt[] {
 
 // Fila de la lista: separador de día o comprobante.
 type ListRow =
-  | { type: 'header'; key: string; label: string; net: number | null }
+  | {
+      type: 'header';
+      key: string;
+      day: string;
+      label: string;
+      net: number | null;
+      collapsed: boolean;
+      count: number;
+    }
   | { type: 'receipt'; key: string; receipt: Receipt };
 
 /**
@@ -75,19 +83,21 @@ function formatDayLabel(day: string): string {
  * está ordenada la lista (created_at u occurred), para que los registros de un
  * mismo día queden contiguos y el separador aparezca una sola vez por día.
  */
-function withDaySeparators(rows: Receipt[], key: SortKey): ListRow[] {
+function withDaySeparators(rows: Receipt[], key: SortKey, collapsedDays: Set<string>): ListRow[] {
   const dayOf = (r: Receipt) =>
     key === 'created' ? r.created_at.slice(0, 10) : (r.receipt_date ?? r.created_at.slice(0, 10));
 
-  // Neto por día sobre las filas visibles. null = ningún monto computable ese
-  // día (todo ignorado o sin monto) → el header no muestra cifra.
+  // Neto y cantidad por día sobre las filas visibles. Neto null = ningún monto
+  // computable ese día (todo ignorado o sin monto) → el header no muestra cifra.
   const netByDay = new Map<string, number | null>();
+  const countByDay = new Map<string, number>();
   for (const r of rows) {
     const day = dayOf(r);
     const signed = signedAmount(r);
     const prev = netByDay.get(day) ?? null;
     if (signed !== null) netByDay.set(day, (prev ?? 0) + signed);
     else if (!netByDay.has(day)) netByDay.set(day, null);
+    countByDay.set(day, (countByDay.get(day) ?? 0) + 1);
   }
 
   const out: ListRow[] = [];
@@ -98,12 +108,18 @@ function withDaySeparators(rows: Receipt[], key: SortKey): ListRow[] {
       out.push({
         type: 'header',
         key: `h-${day}-${out.length}`,
+        day,
         label: formatDayLabel(day),
         net: netByDay.get(day) ?? null,
+        collapsed: collapsedDays.has(day),
+        count: countByDay.get(day) ?? 0,
       });
       lastDay = day;
     }
-    out.push({ type: 'receipt', key: r.id, receipt: r });
+    // Los comprobantes de un día colapsado no van a la lista (el header queda).
+    if (!collapsedDays.has(day)) {
+      out.push({ type: 'receipt', key: r.id, receipt: r });
+    }
   }
   return out;
 }
@@ -161,6 +177,7 @@ export default function HistoryScreen() {
   const [sortDir, setSortDir] = useState<SortDir>('desc');
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
+  const [collapsedDays, setCollapsedDays] = useState<Set<string>>(new Set());
   const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Versión de datos de la última carga exitosa. Si al recuperar el focus la
@@ -247,8 +264,17 @@ export default function HistoryScreen() {
     return true;
   });
 
+  const toggleDay = useCallback((day: string) => {
+    setCollapsedDays((prev) => {
+      const next = new Set(prev);
+      if (next.has(day)) next.delete(day);
+      else next.add(day);
+      return next;
+    });
+  }, []);
+
   const visible = sortReceipts(filtered, sortKey, sortDir);
-  const listRows = withDaySeparators(visible, sortKey);
+  const listRows = withDaySeparators(visible, sortKey, collapsedDays);
   const sortLabel = SORT_KEYS.find((s) => s.key === sortKey)?.label ?? '';
   const dirArrow = sortDir === 'desc' ? '↓' : '↑';
 
@@ -461,9 +487,17 @@ export default function HistoryScreen() {
           keyExtractor={(item) => item.key}
           renderItem={({ item }) =>
             item.type === 'header' ? (
-              <View style={styles.dayHeader}>
+              <TouchableOpacity
+                style={styles.dayHeader}
+                onPress={() => toggleDay(item.day)}
+                activeOpacity={0.6}
+              >
                 <View style={styles.dayLine} />
+                <Text style={styles.dayChevron}>{item.collapsed ? '▸' : '▾'}</Text>
                 <Text style={styles.dayLabel}>{item.label}</Text>
+                {item.collapsed && (
+                  <Text style={styles.dayCount}>({item.count})</Text>
+                )}
                 {item.net !== null && (
                   <Text
                     style={[
@@ -475,7 +509,7 @@ export default function HistoryScreen() {
                   </Text>
                 )}
                 <View style={styles.dayLine} />
-              </View>
+              </TouchableOpacity>
             ) : (
               <ReceiptCard
                 receipt={item.receipt}
@@ -671,6 +705,15 @@ const styles = StyleSheet.create({
     fontSize: 12,
     fontWeight: '700',
     letterSpacing: 0.3,
+  },
+  dayChevron: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  dayCount: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.textMuted,
   },
   spinner: {
     marginTop: 40,

@@ -1,20 +1,24 @@
+// Paleta portada del diseño expense-tracker (v0/shadcn dark con tinte azul):
+// background oklch(0.16 0.012 260), card oklch(0.205 0.014 260),
+// primary oklch(0.62 0.17 255), success oklch(0.7 0.16 158),
+// destructive oklch(0.65 0.22 22), border blanco al 10%.
 export const colors = {
-  bg: '#0b0f17',
-  bgElevated: '#141a24',
-  bgInput: '#1a212e',
-  border: '#222a38',
-  text: '#e6e8eb',
-  textMuted: '#8b94a3',
-  accent: '#3b82f6',
+  bg: '#14161f',
+  bgElevated: '#1d202b',
+  bgInput: '#262a37',
+  border: 'rgba(255,255,255,0.10)',
+  text: '#f2f3f7',
+  textMuted: '#9ba3b5',
+  accent: '#4f8ef7',
   accentText: '#ffffff',
-  statusConfirmedBg: '#0f2e1a',
-  statusConfirmedText: '#34d399',
-  statusPendingBg: '#2e2412',
+  statusConfirmedBg: 'rgba(46,189,133,0.15)',
+  statusConfirmedText: '#2ebd85',
+  statusPendingBg: 'rgba(251,191,36,0.15)',
   statusPendingText: '#fbbf24',
-  statusIgnoredBg: '#1f2430',
-  statusIgnoredText: '#9ca3af',
-  danger: '#ef4444',
-  success: '#22c55e',
+  statusIgnoredBg: 'rgba(155,163,181,0.15)',
+  statusIgnoredText: '#9ba3b5',
+  danger: '#ef5350',
+  success: '#2ebd85',
 } as const;
 
 /**

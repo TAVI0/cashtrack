@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useRef, useState } from 'react';
+import { useEffect, useMemo, useRef, useState, type ComponentProps } from 'react';
 import {
   View,
   Text,
@@ -36,8 +36,11 @@ import type { Receipt } from '../../lib/types';
 import { colors } from '../../lib/theme';
 import { formatSignedAmount, formatMoney } from '../../lib/format';
 import CollapsibleSection from '../../components/CollapsibleSection';
+import ConfidenceRing from '../../components/ConfidenceRing';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { getReceiptNav } from '../../lib/receiptNav';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 const TYPE_LABELS: Record<string, string> = {
   ingreso: 'Ingreso',
@@ -241,6 +244,14 @@ export default function ReceiptDetailScreen() {
       }),
     [navInfo, router],
   );
+
+  function goPrev() {
+    if (navInfo?.prevId) router.replace(`/receipt/${navInfo.prevId}`);
+  }
+
+  function goNext() {
+    if (navInfo?.nextId) router.replace(`/receipt/${navInfo.nextId}`);
+  }
 
   // ¿Hay ediciones sin guardar respecto del comprobante cargado?
   const isDirty = useMemo(() => {
@@ -575,6 +586,61 @@ export default function ReceiptDetailScreen() {
         </TouchableOpacity>
       </Modal>
 
+      <View style={styles.screen}>
+      {/* Top bar sticky (diseño expense-tracker): navegación ‹ n/total ›,
+          anillo de confianza IA y lápiz/cerrar como botón redondo. */}
+      <View style={[styles.topBar, { paddingTop: insets.top + 6 }]}>
+        <View style={styles.topNavGroup}>
+          {!editing && navInfo && navInfo.index >= 0 && navInfo.total > 1 && (
+            <>
+              <TouchableOpacity
+                style={styles.topNavBtn}
+                onPress={goPrev}
+                disabled={!navInfo.prevId}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name="chevron-back"
+                  size={20}
+                  color={navInfo.prevId ? colors.textMuted : colors.border}
+                />
+              </TouchableOpacity>
+              <Text style={styles.topNavCount}>
+                {navInfo.index + 1} / {navInfo.total}
+              </Text>
+              <TouchableOpacity
+                style={styles.topNavBtn}
+                onPress={goNext}
+                disabled={!navInfo.nextId}
+                activeOpacity={0.7}
+              >
+                <Ionicons
+                  name="chevron-forward"
+                  size={20}
+                  color={navInfo.nextId ? colors.textMuted : colors.border}
+                />
+              </TouchableOpacity>
+            </>
+          )}
+        </View>
+        <View style={styles.topActions}>
+          {receipt.ai_confidence !== null && (
+            <ConfidenceRing value={Math.round(receipt.ai_confidence * 100)} />
+          )}
+          <TouchableOpacity
+            style={[styles.editFab, editing && styles.editFabActive]}
+            onPress={editing ? handleCancelEdit : () => setEditing(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name={editing ? 'close' : 'pencil'}
+              size={16}
+              color={editing ? colors.text : colors.accentText}
+            />
+          </TouchableOpacity>
+        </View>
+      </View>
+
       {/* KAV "padding" en AMBAS plataformas (mismo sistema que CaptureModal):
           en Android edge-to-edge adjustResize no redimensiona, y "height"
           corrompía la pantalla al abrir el TagPicker (modal encima) — por eso
@@ -586,7 +652,7 @@ export default function ReceiptDetailScreen() {
         enabled={!tagPickerOpen}
         {...(editing ? {} : panResponder.panHandlers)}
       >
-      <ScrollView style={styles.scroll} contentContainerStyle={[styles.content, { paddingTop: insets.top + 20 }]} keyboardShouldPersistTaps="handled">
+      <ScrollView style={styles.scroll} contentContainerStyle={styles.content} keyboardShouldPersistTaps="handled">
         {/* Banner post-captura */}
         {isFromCapture && (
           <View style={styles.captureBanner}>
@@ -596,146 +662,196 @@ export default function ReceiptDetailScreen() {
           </View>
         )}
 
-        {/* Header: en lectura manda la fecha de la OPERACIÓN (cuándo se hizo
-            la transferencia); la de carga queda chiquita abajo. */}
-        <View style={styles.headerRow}>
-          <View style={styles.headerInfo}>
-            {!editing ? (
-              <>
-                <Text style={styles.readDateLabel}>Fecha de la operación</Text>
-                <Text style={styles.readDateBig}>
-                  {formatReadDate(receipt.receipt_date, receipt.receipt_time) ?? 'Sin fecha'}
-                </Text>
-                <Text style={styles.headerDate}>
-                  Cargado: {formatStamp(receipt.created_at)}
-                </Text>
-                {receipt.ai_confidence !== null && (
-                  <Text style={styles.headerConf}>
-                    Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
+        {/* Amount hero: chips de tipo/estado + monto grande + creado/modif. */}
+        <View style={styles.heroCard}>
+          <View style={styles.heroChipsRow}>
+            {receipt.payment_type ? (() => {
+              const isPositive =
+                receipt.payment_type === 'ingreso' || receipt.payment_type === 'devolucion';
+              const tone = isPositive ? colors.success : colors.danger;
+              const bg = isPositive ? 'rgba(46,189,133,0.12)' : 'rgba(239,83,80,0.12)';
+              return (
+                <View style={[styles.heroChip, { backgroundColor: bg }]}>
+                  <Ionicons
+                    name={isPositive ? 'arrow-down-outline' : 'arrow-up-outline'}
+                    size={12}
+                    color={tone}
+                  />
+                  <Text style={[styles.heroChipText, { color: tone }]}>
+                    {TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type}
                   </Text>
-                )}
-              </>
-            ) : (
-              <>
-                <Text style={styles.headerDate}>
-                  Creado: {formatStamp(receipt.created_at)}
+                </View>
+              );
+            })() : <View />}
+            {STATUS_META[receipt.status] && (
+              <View style={[styles.heroChip, { backgroundColor: STATUS_META[receipt.status].bg }]}>
+                <Ionicons
+                  name={
+                    receipt.status === 'confirmed'
+                      ? 'checkmark'
+                      : receipt.status === 'pending'
+                        ? 'time-outline'
+                        : 'eye-off-outline'
+                  }
+                  size={12}
+                  color={STATUS_META[receipt.status].fg}
+                />
+                <Text style={[styles.heroChipText, { color: STATUS_META[receipt.status].fg }]}>
+                  {STATUS_META[receipt.status].label}
                 </Text>
-                {receipt.updated_at && receipt.updated_at !== receipt.created_at && (
-                  <Text style={styles.headerDate}>
-                    Modificado: {formatStamp(receipt.updated_at)}
-                  </Text>
-                )}
-                {receipt.ai_confidence !== null && (
-                  <Text style={styles.headerConf}>
-                    Confianza IA: {Math.round(receipt.ai_confidence * 100)}%
-                  </Text>
-                )}
-              </>
+              </View>
             )}
           </View>
-          {!editing && navInfo && navInfo.index >= 0 && navInfo.total > 1 && (
-            <Text style={styles.navIndicator}>
-              ‹ {navInfo.index + 1}/{navInfo.total} ›
-            </Text>
-          )}
-          <TouchableOpacity
-            style={styles.editToggle}
-            onPress={editing ? handleCancelEdit : () => setEditing(true)}
-            activeOpacity={0.7}
-          >
-            <Ionicons
-              name={editing ? 'close' : 'pencil'}
-              size={18}
-              color={editing ? colors.text : colors.accent}
-            />
-          </TouchableOpacity>
+
+          <Text style={[styles.heroAmount, { color: signedAmountColor }]}>
+            {hidden ? '••••••' : signedAmountText}
+          </Text>
+
+          <View style={styles.heroDivider} />
+          <View style={styles.heroMetaRow}>
+            <View style={styles.heroMetaCol}>
+              <Text style={styles.heroMetaLabel}>Creado</Text>
+              <Text style={styles.heroMetaValue}>{formatStamp(receipt.created_at)}</Text>
+            </View>
+            {receipt.updated_at && receipt.updated_at !== receipt.created_at ? (
+              <View style={styles.heroMetaCol}>
+                <Text style={styles.heroMetaLabel}>Modificado</Text>
+                <Text style={styles.heroMetaValue}>{formatStamp(receipt.updated_at)}</Text>
+              </View>
+            ) : null}
+          </View>
         </View>
 
-        {/* Signed amount + estado */}
-        <Text style={[styles.headerAmount, { color: signedAmountColor }]}>
-          {hidden ? '••••••' : signedAmountText}
-        </Text>
-        {STATUS_META[receipt.status] && (
-          <View style={[styles.statusChip, { backgroundColor: STATUS_META[receipt.status].bg }]}>
-            <Text style={[styles.statusChipText, { color: STATUS_META[receipt.status].fg }]}>
-              {STATUS_META[receipt.status].label}
-            </Text>
-          </View>
-        )}
-
-        {/* Imagen con su relación de aspecto real: vertical (captura de celu)
-            → alta y centrada; apaisada → ancho completo. Sin bandas vacías. */}
+        {/* Card "Comprobante": preview recortado desde arriba (como el
+            object-top del diseño) + botón Ampliar → lightbox. */}
         {receipt.image_uri ? (
-          <TouchableOpacity
-            onPress={() => setLightboxVisible(true)}
-            activeOpacity={0.85}
-            style={styles.imageWrap}
-          >
-            <Image
-              source={{ uri: receipt.image_uri }}
-              style={[
-                styles.imageBase,
-                imgAspect === null || imgAspect < 0.9
-                  ? { height: 320, aspectRatio: imgAspect ?? 0.46 }
-                  : { width: '100%', aspectRatio: imgAspect },
-              ]}
-              resizeMode="cover"
-            />
-            <Text style={styles.imageHint}>Tocar para ampliar</Text>
-          </TouchableOpacity>
+          <View style={styles.card}>
+            <View style={styles.receiptHeader}>
+              <View style={styles.receiptHeaderLeft}>
+                <View style={styles.receiptIconCircle}>
+                  <Ionicons name="receipt-outline" size={15} color={colors.textMuted} />
+                </View>
+                <View>
+                  <Text style={styles.receiptTitle}>Comprobante</Text>
+                  {receipt.ai_confidence !== null && (
+                    <View style={styles.receiptSubRow}>
+                      <Ionicons name="sparkles" size={10} color={colors.accent} />
+                      <Text style={styles.receiptSub}>Datos extraídos por IA</Text>
+                    </View>
+                  )}
+                </View>
+              </View>
+              <TouchableOpacity
+                style={styles.expandPill}
+                onPress={() => setLightboxVisible(true)}
+                activeOpacity={0.75}
+              >
+                <Ionicons name="expand" size={12} color={colors.text} />
+                <Text style={styles.expandPillText}>Ampliar</Text>
+              </TouchableOpacity>
+            </View>
+            <TouchableOpacity
+              activeOpacity={0.85}
+              onPress={() => setLightboxVisible(true)}
+              style={styles.previewClip}
+            >
+              <Image
+                source={{ uri: receipt.image_uri }}
+                style={
+                  imgAspect !== null
+                    ? { width: '100%', aspectRatio: imgAspect }
+                    : { width: '100%', height: 176 }
+                }
+                resizeMode="cover"
+              />
+              <View style={styles.previewBadge}>
+                <Ionicons name="expand" size={14} color={colors.text} />
+              </View>
+            </TouchableOpacity>
+          </View>
         ) : null}
 
         {!editing ? (
           <>
-            {/* ---- Modo lectura ---- */}
-            {(receipt.tags?.length ?? 0) > 0 && (
-              <View style={styles.readTagsRow}>
-                {receipt.tags!.map((t) => (
-                  <View key={t} style={styles.readTagChip}>
-                    <Text style={styles.readTagChipText}>{t}</Text>
-                  </View>
-                ))}
+            {/* ---- Modo lectura (diseño expense-tracker) ---- */}
+
+            {/* Categorías: chips tintados + Añadir (abre edición) */}
+            <View style={styles.sectionBlock}>
+              <View style={styles.sectionLabelRow}>
+                <Ionicons name="pricetag-outline" size={12} color={colors.textMuted} />
+                <Text style={styles.sectionLabel}>Categorías</Text>
               </View>
-            )}
+              <View style={styles.chipsWrap}>
+                {(receipt.tags ?? []).map((t, i) => {
+                  const tone = i % 2 === 0 ? colors.accent : colors.success;
+                  const bg = i % 2 === 0 ? 'rgba(79,142,247,0.15)' : 'rgba(46,189,133,0.15)';
+                  return (
+                    <View key={t} style={[styles.catChip, { backgroundColor: bg }]}>
+                      <Text style={[styles.catChipText, { color: tone }]}>{t}</Text>
+                    </View>
+                  );
+                })}
+                <TouchableOpacity
+                  style={styles.catAdd}
+                  onPress={() => setEditing(true)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="add" size={14} color={colors.textMuted} />
+                  <Text style={styles.catAddText}>Añadir</Text>
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {/* Card Detalle: filas con ícono */}
             {(() => {
               const aliasMatch = aliasResolver(receipt.counterparty_name);
-              // Ordenadas por importancia: quién, por dónde, cómo. La fecha de
-              // la operación vive en el header, no acá.
-              const rows: Array<[string, string | null, boolean?]> = [
-                [
-                  'Contraparte',
-                  receipt.counterparty_name
-                    ? aliasMatch
-                      ? `${receipt.counterparty_name}  ·  🏷 ${aliasMatch}`
-                      : receipt.counterparty_name
+              const rows: Array<{
+                icon: IoniconName;
+                label: string;
+                value: string | null;
+                tag?: string | null;
+              }> = [
+                {
+                  icon: 'swap-horizontal',
+                  label: 'Tipo de operación',
+                  value: receipt.payment_type
+                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
                     : null,
-                  true,
-                ],
-                ['Plataforma / billetera', receipt.payment_platform],
-                [
-                  'Método de pago',
-                  receipt.payment_method
+                },
+                {
+                  icon: 'calendar-outline',
+                  label: 'Fecha del comprobante',
+                  value: formatReadDate(receipt.receipt_date, receipt.receipt_time),
+                },
+                {
+                  icon: 'people-outline',
+                  label: 'Contraparte',
+                  value: receipt.counterparty_name,
+                  tag: aliasMatch,
+                },
+                {
+                  icon: 'wallet-outline',
+                  label: 'Plataforma / Billetera',
+                  value: receipt.payment_platform,
+                },
+                {
+                  icon: 'card-outline',
+                  label: 'Método de pago',
+                  value: receipt.payment_method
                     ? paymentMethods.find((m) => m.value === receipt.payment_method)?.label ??
                       receipt.payment_method
                     : null,
-                ],
-                [
-                  'Tipo de operación',
-                  receipt.payment_type
-                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
-                    : null,
-                ],
-                [
-                  'Tipo de documento',
-                  receipt.document_type
+                },
+                {
+                  icon: 'document-text-outline',
+                  label: 'Tipo de documento',
+                  value: receipt.document_type
                     ? documentTypes.find((d) => d.value === receipt.document_type)?.label ??
                       receipt.document_type
                     : null,
-                ],
-                ['Moneda', receipt.currency && receipt.currency !== 'ARS' ? receipt.currency : null],
-                ['Descripción', receipt.description],
+                },
               ];
-              const present = rows.filter(([, v]) => v != null && v !== '');
+              const present = rows.filter((r) => r.value != null && r.value !== '');
               if (present.length === 0) {
                 return (
                   <Text style={styles.readEmpty}>
@@ -744,18 +860,45 @@ export default function ReceiptDetailScreen() {
                 );
               }
               return (
-                <View style={styles.readCard}>
-                  {present.map(([k, v, strong]) => (
-                    <View key={k} style={styles.extraRow}>
-                      <Text style={styles.extraKey}>{k}</Text>
-                      <Text style={[styles.extraValue, strong && styles.extraValueStrong]} selectable>
-                        {v}
-                      </Text>
+                <View style={styles.cardNoPad}>
+                  <Text style={styles.cardHeaderLabel}>Detalle</Text>
+                  {present.map((r) => (
+                    <View key={r.label} style={styles.detailRow}>
+                      <View style={styles.detailIcon}>
+                        <Ionicons name={r.icon} size={16} color={colors.textMuted} />
+                      </View>
+                      <View style={styles.detailBody}>
+                        <Text style={styles.detailLabel}>{r.label}</Text>
+                        <View style={styles.detailValueRow}>
+                          <Text style={styles.detailValue} selectable>
+                            {r.value}
+                          </Text>
+                          {r.tag ? (
+                            <View style={styles.aliasTag}>
+                              <Ionicons name="pricetag" size={9} color={colors.textMuted} />
+                              <Text style={styles.aliasTagText}>{r.tag}</Text>
+                            </View>
+                          ) : null}
+                        </View>
+                      </View>
                     </View>
                   ))}
                 </View>
               );
             })()}
+
+            {/* Card Descripción */}
+            {receipt.description ? (
+              <View style={styles.card}>
+                <View style={styles.sectionLabelRow}>
+                  <Ionicons name="document-text-outline" size={12} color={colors.textMuted} />
+                  <Text style={styles.sectionLabel}>Descripción</Text>
+                </View>
+                <Text style={styles.descriptionText} selectable>
+                  {receipt.description}
+                </Text>
+              </View>
+            ) : null}
           </>
         ) : (
           <>
@@ -881,6 +1024,7 @@ export default function ReceiptDetailScreen() {
             ['Código de referencia', receipt.reference_code],
             ['Monto USD', receipt.amount_usd != null ? formatMoney(receipt.amount_usd, { currency: 'USD' }) : null],
             ['Tipo de cambio', receipt.exchange_rate != null ? String(receipt.exchange_rate) : null],
+            ['Moneda', receipt.currency],
           ];
           const present = fields.filter(([, v]) => v != null && v !== '');
           const extraEntries = receipt.extra_data ? Object.entries(receipt.extra_data) : [];
@@ -973,6 +1117,7 @@ export default function ReceiptDetailScreen() {
         )}
       </ScrollView>
       </KeyboardAvoidingView>
+      </View>
     </>
   );
 }
@@ -1001,8 +1146,8 @@ const styles = StyleSheet.create({
     lineHeight: 18,
   },
   content: {
-    padding: 20,
-    paddingTop: 20,
+    padding: 16,
+    paddingTop: 12,
     paddingBottom: 40,
   },
   center: {
@@ -1016,93 +1161,245 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.textMuted,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'flex-start',
-    gap: 10,
-    marginBottom: 8,
-  },
-  headerInfo: {
+  screen: {
     flex: 1,
+    backgroundColor: colors.bg,
+  },
+  topBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 12,
+    paddingBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  topNavGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
     gap: 2,
+    minHeight: 40,
   },
-  navIndicator: {
-    fontSize: 12,
-    fontWeight: '600',
-    color: colors.textMuted,
-    paddingTop: 9,
-  },
-  editToggle: {
+  topNavBtn: {
     width: 36,
     height: 36,
     borderRadius: 18,
-    backgroundColor: colors.bgElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
     alignItems: 'center',
     justifyContent: 'center',
   },
-  headerDate: {
+  topNavCount: {
+    minWidth: 56,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+    fontVariant: ['tabular-nums'],
+  },
+  topActions: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    paddingRight: 4,
+  },
+  editFab: {
+    width: 40,
+    height: 40,
+    borderRadius: 20,
+    backgroundColor: colors.accent,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  editFabActive: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+  },
+  heroCard: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 22,
+    padding: 18,
+    marginBottom: 14,
+  },
+  heroChipsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  heroChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    borderRadius: 999,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+  },
+  heroChipText: {
     fontSize: 12,
+    fontWeight: '600',
+  },
+  heroAmount: {
+    fontSize: 34,
+    fontWeight: '700',
+    letterSpacing: -0.5,
+    marginTop: 14,
+    fontVariant: ['tabular-nums'],
+  },
+  heroDivider: {
+    height: 1,
+    backgroundColor: colors.border,
+    marginTop: 16,
+    marginBottom: 12,
+  },
+  heroMetaRow: {
+    flexDirection: 'row',
+    gap: 12,
+  },
+  heroMetaCol: {
+    flex: 1,
+    gap: 2,
+  },
+  heroMetaLabel: {
+    fontSize: 11,
     color: colors.textMuted,
   },
-  headerConf: {
-    fontSize: 12,
-    color: colors.textMuted,
+  heroMetaValue: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.text,
+    fontVariant: ['tabular-nums'],
   },
-  readDateLabel: {
+  card: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 22,
+    padding: 16,
+    marginBottom: 14,
+  },
+  cardNoPad: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 22,
+    overflow: 'hidden',
+    marginBottom: 14,
+  },
+  cardHeaderLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+  },
+  sectionBlock: {
+    marginBottom: 14,
+  },
+  sectionLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginBottom: 8,
+    paddingHorizontal: 2,
+  },
+  sectionLabel: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
   },
-  readDateBig: {
-    fontSize: 18,
-    fontWeight: '700',
-    color: colors.text,
-    marginBottom: 4,
-  },
-  headerAmount: {
-    fontSize: 28,
-    fontWeight: '700',
-    marginBottom: 6,
-  },
-  statusChip: {
-    alignSelf: 'flex-start',
-    borderRadius: 999,
-    paddingHorizontal: 10,
-    paddingVertical: 4,
-    marginBottom: 16,
-  },
-  statusChipText: {
-    fontSize: 12,
-    fontWeight: '700',
-  },
-  readTagsRow: {
+  chipsWrap: {
     flexDirection: 'row',
     flexWrap: 'wrap',
+    alignItems: 'center',
     gap: 8,
-    marginBottom: 12,
   },
-  readTagChip: {
-    backgroundColor: colors.accent,
+  catChip: {
     borderRadius: 999,
-    paddingHorizontal: 12,
-    paddingVertical: 6,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
   },
-  readTagChipText: {
+  catChipText: {
     fontSize: 13,
-    color: colors.accentText,
     fontWeight: '600',
   },
-  readCard: {
+  catAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
     borderWidth: 1,
+    borderStyle: 'dashed',
     borderColor: colors.border,
-    borderRadius: 8,
-    backgroundColor: colors.bgElevated,
     paddingHorizontal: 12,
-    paddingVertical: 4,
+    paddingVertical: 7,
+  },
+  catAddText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  detailRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    gap: 12,
+    paddingHorizontal: 18,
+    paddingVertical: 12,
+    borderTopWidth: 1,
+    borderTopColor: colors.border,
+  },
+  detailIcon: {
+    width: 36,
+    height: 36,
+    borderRadius: 12,
+    backgroundColor: colors.bgInput,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 1,
+  },
+  detailBody: {
+    flex: 1,
+    gap: 2,
+  },
+  detailLabel: {
+    fontSize: 11,
+    color: colors.textMuted,
+  },
+  detailValueRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flexWrap: 'wrap',
+    gap: 6,
+  },
+  detailValue: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  aliasTag: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    backgroundColor: colors.bgInput,
+    borderRadius: 6,
+    paddingHorizontal: 7,
+    paddingVertical: 3,
+  },
+  aliasTagText: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  descriptionText: {
+    fontSize: 15,
+    lineHeight: 22,
+    color: colors.text,
+    marginTop: 2,
   },
   readEmpty: {
     fontSize: 14,
@@ -1110,20 +1407,71 @@ const styles = StyleSheet.create({
     fontStyle: 'italic',
     marginTop: 8,
   },
-  imageWrap: {
+  receiptHeader: {
+    flexDirection: 'row',
     alignItems: 'center',
-    marginBottom: 16,
-    gap: 6,
+    justifyContent: 'space-between',
+    marginBottom: 12,
   },
-  imageBase: {
-    borderRadius: 12,
-    backgroundColor: colors.bgElevated,
-    borderWidth: 1,
-    borderColor: colors.border,
+  receiptHeaderLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
   },
-  imageHint: {
+  receiptIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: colors.bgInput,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  receiptTitle: {
+    fontSize: 14,
+    fontWeight: '700',
+    color: colors.text,
+  },
+  receiptSubRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
+  receiptSub: {
     fontSize: 11,
     color: colors.textMuted,
+  },
+  expandPill: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 5,
+    backgroundColor: colors.bgInput,
+    borderRadius: 999,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  expandPillText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  previewClip: {
+    height: 176,
+    borderRadius: 16,
+    overflow: 'hidden',
+    borderWidth: 1,
+    borderColor: colors.border,
+    backgroundColor: colors.bg,
+  },
+  previewBadge: {
+    position: 'absolute',
+    right: 8,
+    bottom: 8,
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: 'rgba(20,22,31,0.8)',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   label: {
     fontSize: 13,
@@ -1154,26 +1502,28 @@ const styles = StyleSheet.create({
     paddingVertical: 4,
     paddingHorizontal: 12,
   },
+  // "Más datos": label a la izquierda, valor a la derecha (diseño).
   extraRow: {
-    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 16,
+    paddingVertical: 10,
     borderBottomWidth: 1,
     borderBottomColor: colors.border,
   },
   extraKey: {
-    fontSize: 11,
-    fontWeight: '600',
+    fontSize: 13,
     color: colors.textMuted,
-    textTransform: 'uppercase',
-    letterSpacing: 0.5,
-    marginBottom: 2,
+    flexShrink: 0,
   },
   extraValue: {
-    fontSize: 14,
-    color: colors.text,
-  },
-  extraValueStrong: {
-    fontSize: 16,
+    fontSize: 13,
     fontWeight: '600',
+    color: colors.text,
+    textAlign: 'right',
+    flex: 1,
+    fontVariant: ['tabular-nums'],
   },
   extraSubheader: {
     fontSize: 11,

@@ -1,4 +1,5 @@
 import { formatMoney, formatSignedAmount, HIDDEN_AMOUNT } from '../format';
+import { colors } from '../theme';
 
 describe('formatMoney — es-AR separators (. thousands, , decimals)', () => {
   it('formats thousands with "." and decimals with ","', () => {
@@ -40,13 +41,13 @@ describe('formatSignedAmount — receipt visualisation', () => {
   it('ingreso → green and "+"', () => {
     const r = formatSignedAmount({ amount: 1000, payment_type: 'ingreso', currency: 'ARS' });
     expect(r.text).toBe('+1.000,00 ARS');
-    expect(r.color).toBe('#22c55e');
+    expect(r.color).toBe(colors.success);
   });
 
   it('egreso → red and "-" (amount stored positive)', () => {
     const r = formatSignedAmount({ amount: 1234.5, payment_type: 'egreso', currency: 'ARS' });
     expect(r.text).toBe('-1.234,50 ARS');
-    expect(r.color).toBe('#ef4444');
+    expect(r.color).toBe(colors.danger);
   });
 
   it('null amount → em dash, muted', () => {

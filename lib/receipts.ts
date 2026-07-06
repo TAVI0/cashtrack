@@ -5,6 +5,7 @@ import { serializeTags, serializeExtraData, parseTags, parseExtraData } from './
 import { findTagByName } from './tagsRepo';
 import { getAliasTagsForName } from './aliasesRepo';
 import { bumpVersion } from './dataVersion';
+import { USE_MOCKS, MOCK_RECEIPTS } from './mockData';
 import type { ExtractedReceipt, Receipt, Status } from './types';
 
 // ---------------------------------------------------------------------------
@@ -153,6 +154,7 @@ export async function insertReceipt(
 
 /** Returns a single receipt by id, with tags and extra_data deserialized. */
 export async function getReceipt(id: string): Promise<Receipt | null> {
+  if (USE_MOCKS) return MOCK_RECEIPTS.find((r) => r.id === id) ?? null;
   const db = await getDb();
   const row = await db.getFirstAsync<Record<string, unknown>>(
     'SELECT * FROM receipts WHERE id = ?',
@@ -169,6 +171,14 @@ export async function getReceipt(id: string): Promise<Receipt | null> {
 export async function listReceipts(
   opts: { status?: Status; limit?: number; offset?: number } = {},
 ): Promise<Receipt[]> {
+  if (USE_MOCKS) {
+    const filtered = opts.status
+      ? MOCK_RECEIPTS.filter((r) => r.status === opts.status)
+      : MOCK_RECEIPTS;
+    const sorted = [...filtered].sort((a, b) => (a.created_at < b.created_at ? 1 : -1));
+    const offset = opts.offset ?? 0;
+    return sorted.slice(offset, offset + (opts.limit ?? 50));
+  }
   const db = await getDb();
   const conditions: string[] = [];
   const params: unknown[] = [];
@@ -243,6 +253,14 @@ export interface PendingReceipt extends Receipt {
 }
 
 export async function listPending(): Promise<PendingReceipt[]> {
+  if (USE_MOCKS) {
+    return MOCK_RECEIPTS.filter((r) => r.status === 'pending').map((r) => ({
+      ...r,
+      pending_id: `pending-${r.id}`,
+      reason: r.ai_confidence !== null && r.ai_confidence < 0.85 ? 'baja confianza' : 'needs_review',
+      reminder_count: 0,
+    }));
+  }
   const db = await getDb();
   const rows = await db.getAllAsync<Record<string, unknown>>(
     `SELECT r.*, p.id as pending_id, p.reason as reason, p.reminder_count as reminder_count
@@ -298,6 +316,19 @@ export interface DashboardStats {
 }
 
 export async function getDashboardStats(): Promise<DashboardStats> {
+  if (USE_MOCKS) {
+    const total = MOCK_RECEIPTS.length;
+    const confirmed = MOCK_RECEIPTS.filter((r) => r.status === 'confirmed').length;
+    const pending = MOCK_RECEIPTS.filter((r) => r.status === 'pending').length;
+    const allTimeTotal = MOCK_RECEIPTS.filter((r) => r.status !== 'ignored').reduce((acc, r) => {
+      const signed =
+        r.payment_type === 'ingreso' || r.payment_type === 'devolucion'
+          ? r.amount ?? 0
+          : -(r.amount ?? 0);
+      return acc + signed;
+    }, 0);
+    return { total, confirmed, pending, allTimeTotal };
+  }
   const db = await getDb();
 
   const totRow = await db.getFirstAsync<{ total: number; confirmed: number; pending: number }>(
@@ -341,6 +372,24 @@ export interface CategoryBreakdown {
  * Receipts with no tags fall into "Sin etiqueta".
  */
 export async function getCategoryBreakdown(): Promise<CategoryBreakdown[]> {
+  if (USE_MOCKS) {
+    const grouped: Record<string, { total: number; count: number }> = {};
+    for (const r of MOCK_RECEIPTS) {
+      if (r.status === 'ignored') continue;
+      const key = r.tags.length > 0 ? String(r.tags[0]) : 'Sin etiqueta';
+      if (!grouped[key]) grouped[key] = { total: 0, count: 0 };
+      const signed =
+        r.payment_type === 'ingreso' || r.payment_type === 'devolucion'
+          ? r.amount ?? 0
+          : -(r.amount ?? 0);
+      grouped[key].total += signed;
+      grouped[key].count += 1;
+    }
+    return Object.entries(grouped)
+      .map(([category, { total, count }]) => ({ category, total, count }))
+      .sort((a, b) => b.total - a.total)
+      .slice(0, 5);
+  }
   const db = await getDb();
   // Fetch all non-ignored receipts (todo el histórico) and group in JS
   // (SQLite json_each is available but Expo SQLite's JS API makes it easier
@@ -384,6 +433,11 @@ export async function getCategoryBreakdown(): Promise<CategoryBreakdown[]> {
  * Useful for populating filter chips in the history screen.
  */
 export async function listAllUsedTags(): Promise<string[]> {
+  if (USE_MOCKS) {
+    const set = new Set<string>();
+    for (const r of MOCK_RECEIPTS) for (const t of r.tags) set.add(t);
+    return Array.from(set).sort();
+  }
   const db = await getDb();
   const rows = await db.getAllAsync<{ tags: string | null }>(
     `SELECT DISTINCT tags FROM receipts WHERE tags IS NOT NULL AND tags != '[]' AND tags != ''`,

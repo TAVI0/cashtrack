@@ -12,6 +12,8 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
+import { formatMoney } from '../../lib/format';
+import { useHideAmounts } from '../../lib/hideAmounts';
 import { listReceipts, listPending, listAllUsedTags } from '../../lib/receipts';
 import { getVersions, versionsEqual, type DataVersions } from '../../lib/dataVersion';
 import ReceiptCard from '../../components/ReceiptCard';
@@ -47,8 +49,19 @@ function sortReceipts(rows: Receipt[], key: SortKey, dir: SortDir): Receipt[] {
 
 // Fila de la lista: separador de día o comprobante.
 type ListRow =
-  | { type: 'header'; key: string; label: string }
+  | { type: 'header'; key: string; label: string; net: number | null }
   | { type: 'receipt'; key: string; receipt: Receipt };
+
+/**
+ * Monto firmado de un comprobante para el neto del día, con la misma
+ * convención del balance del Inicio: ingreso/devolucion suma, el resto resta,
+ * y los ignorados no cuentan. Devuelve null cuando no aporta al neto.
+ */
+function signedAmount(r: Receipt): number | null {
+  if (r.status === 'ignored' || r.amount === null) return null;
+  const isPositive = r.payment_type === 'ingreso' || r.payment_type === 'devolucion';
+  return isPositive ? r.amount : -r.amount;
+}
 
 /** 'YYYY-MM-DD' → 'DD-MM-YYYY' para el separador. */
 function formatDayLabel(day: string): string {
@@ -65,12 +78,29 @@ function formatDayLabel(day: string): string {
 function withDaySeparators(rows: Receipt[], key: SortKey): ListRow[] {
   const dayOf = (r: Receipt) =>
     key === 'created' ? r.created_at.slice(0, 10) : (r.receipt_date ?? r.created_at.slice(0, 10));
+
+  // Neto por día sobre las filas visibles. null = ningún monto computable ese
+  // día (todo ignorado o sin monto) → el header no muestra cifra.
+  const netByDay = new Map<string, number | null>();
+  for (const r of rows) {
+    const day = dayOf(r);
+    const signed = signedAmount(r);
+    const prev = netByDay.get(day) ?? null;
+    if (signed !== null) netByDay.set(day, (prev ?? 0) + signed);
+    else if (!netByDay.has(day)) netByDay.set(day, null);
+  }
+
   const out: ListRow[] = [];
   let lastDay: string | null = null;
   for (const r of rows) {
     const day = dayOf(r);
     if (day !== lastDay) {
-      out.push({ type: 'header', key: `h-${day}-${out.length}`, label: formatDayLabel(day) });
+      out.push({
+        type: 'header',
+        key: `h-${day}-${out.length}`,
+        label: formatDayLabel(day),
+        net: netByDay.get(day) ?? null,
+      });
       lastDay = day;
     }
     out.push({ type: 'receipt', key: r.id, receipt: r });
@@ -116,6 +146,7 @@ function getDateRange(df: DateFilter): { from: string; to: string } | null {
 export default function HistoryScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { hidden } = useHideAmounts();
   const [receipts, setReceipts] = useState<Receipt[]>([]);
   const [pendingCount, setPendingCount] = useState(0);
   const [loading, setLoading] = useState(false);
@@ -433,6 +464,16 @@ export default function HistoryScreen() {
               <View style={styles.dayHeader}>
                 <View style={styles.dayLine} />
                 <Text style={styles.dayLabel}>{item.label}</Text>
+                {item.net !== null && (
+                  <Text
+                    style={[
+                      styles.dayNet,
+                      { color: item.net >= 0 ? colors.success : colors.danger },
+                    ]}
+                  >
+                    {formatMoney(item.net, { signed: true, hidden })}
+                  </Text>
+                )}
                 <View style={styles.dayLine} />
               </View>
             ) : (
@@ -625,6 +666,11 @@ const styles = StyleSheet.create({
     fontWeight: '700',
     color: colors.textMuted,
     letterSpacing: 0.5,
+  },
+  dayNet: {
+    fontSize: 12,
+    fontWeight: '700',
+    letterSpacing: 0.3,
   },
   spinner: {
     marginTop: 40,

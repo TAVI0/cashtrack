@@ -1,4 +1,4 @@
-import { useState, useCallback, useEffect, useRef } from 'react';
+import { useState, useCallback, useEffect, useMemo, useRef, type ComponentProps } from 'react';
 import {
   View,
   Text,
@@ -7,13 +7,15 @@ import {
   StyleSheet,
   TouchableOpacity,
 } from 'react-native';
-import { useFocusEffect } from 'expo-router';
+import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { Ionicons } from '@expo/vector-icons';
 import {
   getSpendByTag,
   listAllUsedTags,
   listAvailableMonths,
   getMonthlyTrend,
+  listReceipts,
   type SpendBreakdown,
   type MonthTrend,
 } from '../../lib/receipts';
@@ -23,6 +25,11 @@ import { useHideAmounts } from '../../lib/hideAmounts';
 import { colors, chartPalette, chartResidualColor } from '../../lib/theme';
 import { formatMoney } from '../../lib/format';
 import PieChart, { type PieSlice } from '../../components/PieChart';
+import ReceiptCard from '../../components/ReceiptCard';
+import { setReceiptNavIds } from '../../lib/receiptNav';
+import type { Receipt } from '../../lib/types';
+
+type IoniconName = ComponentProps<typeof Ionicons>['name'];
 
 function currentMonth(): string {
   const d = new Date();
@@ -43,6 +50,7 @@ function monthLabel(yyyyMm: string): string {
 export default function StatsScreen() {
   const { hidden } = useHideAmounts();
   const insets = useSafeAreaInsets();
+  const router = useRouter();
 
   const [loading, setLoading] = useState(true);
   const [usedTags, setUsedTags] = useState<string[]>([]);
@@ -53,6 +61,7 @@ export default function StatsScreen() {
   const [monthlyTrend, setMonthlyTrend] = useState<MonthTrend[]>([]);
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [monthSpendByTag, setMonthSpendByTag] = useState<Record<string, number>>({});
+  const [allReceipts, setAllReceipts] = useState<Receipt[]>([]);
   const [reloadToken, setReloadToken] = useState(0);
 
   // Recarga al recuperar el focus SOLO si los datos cambiaron desde la última
@@ -77,13 +86,15 @@ export default function StatsScreen() {
       getMonthlyTrend(6),
       listBudgets(),
       getSpendByTag(null, currentMonth()),
+      listReceipts({ limit: 500 }),
     ])
-      .then(([tags, months, trend, bdg, monthBreakdown]) => {
+      .then(([tags, months, trend, bdg, monthBreakdown, receipts]) => {
         if (!active) return;
         setUsedTags(tags);
         setAvailableMonths(months);
         setMonthlyTrend(trend);
         setBudgets(bdg);
+        setAllReceipts(receipts);
         const map: Record<string, number> = {};
         for (const s of monthBreakdown.slices) map[s.label.toLowerCase()] = s.total;
         setMonthSpendByTag(map);
@@ -133,6 +144,21 @@ export default function StatsScreen() {
 
   const hasSpend = !!breakdown && breakdown.totalSpend > 0;
 
+  // Comprobantes que matchean el filtro actual, con la MISMA semántica que
+  // aggregateSpendByTag: no ignorados, mes por created_at, etiqueta
+  // case-insensitive. Así la lista coincide con los números del resumen.
+  const filteredReceipts = useMemo(() => {
+    if (selectedTag === null && selectedMonth === null) return [];
+    const norm = (s: string) => s.trim().toLowerCase();
+    const tagNorm = selectedTag ? norm(selectedTag) : null;
+    return allReceipts.filter((r) => {
+      if (r.status === 'ignored') return false;
+      if (selectedMonth && r.created_at.slice(0, 7) !== selectedMonth) return false;
+      if (tagNorm && !(r.tags ?? []).some((t) => norm(t) === tagNorm)) return false;
+      return true;
+    });
+  }, [allReceipts, selectedTag, selectedMonth]);
+
   return (
     <View style={[styles.container, { backgroundColor: colors.bg }]}>
       {/* Fixed header — stays put while content scrolls */}
@@ -145,7 +171,7 @@ export default function StatsScreen() {
         contentContainerStyle={styles.content}
       >
         {/* Tag selector */}
-        <Text style={styles.sectionTitle}>Filtrar por etiqueta</Text>
+        <SectionLabel icon="pricetag-outline" text="Filtrar por etiqueta" />
         <ScrollView
           horizontal
           showsHorizontalScrollIndicator={false}
@@ -169,7 +195,7 @@ export default function StatsScreen() {
         {/* Month selector */}
         {availableMonths.length > 0 && (
           <>
-            <Text style={styles.sectionTitle}>Período</Text>
+            <SectionLabel icon="calendar-outline" text="Período" />
             <ScrollView
               horizontal
               showsHorizontalScrollIndicator={false}
@@ -205,46 +231,49 @@ export default function StatsScreen() {
         ) : (
           <>
             {/* Donut */}
-            <Text style={styles.sectionTitle}>
-              {selectedTag ? `«${selectedTag}» por otras etiquetas` : 'Gasto por etiqueta'}
-            </Text>
-            <View style={styles.chartWrap}>
-              <PieChart
-                data={pieData}
-                size={200}
-                strokeWidth={30}
-                centerLabel={formatMoney(breakdown!.totalSpend, { hidden })}
-                centerSubLabel="gastado"
-              />
-            </View>
+            <SectionLabel
+              icon="pie-chart-outline"
+              text={selectedTag ? `«${selectedTag}» por otras etiquetas` : 'Gasto por etiqueta'}
+            />
+            <View style={styles.chartCard}>
+              <View style={styles.chartWrap}>
+                <PieChart
+                  data={pieData}
+                  size={200}
+                  strokeWidth={30}
+                  centerLabel={formatMoney(breakdown!.totalSpend, { hidden })}
+                  centerSubLabel="gastado"
+                />
+              </View>
 
-            {/* Legend */}
-            <View style={styles.legend}>
-              {breakdown!.slices.map((slice, i) => {
-                const sum = breakdown!.slices.reduce((acc, s) => acc + s.total, 0);
-                const pct = sum > 0 ? (slice.total / sum) * 100 : 0;
-                return (
-                  <View key={`${slice.label}-${i}`} style={styles.legendRow}>
-                    <View
-                      style={[styles.legendDot, { backgroundColor: pieData[i]?.color }]}
-                    />
-                    <Text style={styles.legendLabel} numberOfLines={1}>
-                      {slice.label}
-                    </Text>
-                    <Text style={styles.legendPct}>{pct.toFixed(0)}%</Text>
-                    <Text style={styles.legendValue}>
-                      {formatMoney(slice.total, { hidden })}
-                    </Text>
-                  </View>
-                );
-              })}
+              {/* Legend */}
+              <View style={styles.legend}>
+                {breakdown!.slices.map((slice, i) => {
+                  const sum = breakdown!.slices.reduce((acc, s) => acc + s.total, 0);
+                  const pct = sum > 0 ? (slice.total / sum) * 100 : 0;
+                  return (
+                    <View key={`${slice.label}-${i}`} style={styles.legendRow}>
+                      <View
+                        style={[styles.legendDot, { backgroundColor: pieData[i]?.color }]}
+                      />
+                      <Text style={styles.legendLabel} numberOfLines={1}>
+                        {slice.label}
+                      </Text>
+                      <Text style={styles.legendPct}>{pct.toFixed(0)}%</Text>
+                      <Text style={styles.legendValue}>
+                        {formatMoney(slice.total, { hidden })}
+                      </Text>
+                    </View>
+                  );
+                })}
+              </View>
+              <Text style={styles.legendCaption}>
+                Una etiqueta puede contar en varias categorías, por eso las partes pueden superar el total.
+              </Text>
             </View>
-            <Text style={styles.legendCaption}>
-              Una etiqueta puede contar en varias categorías, por eso las partes pueden superar el total.
-            </Text>
 
             {/* Summary */}
-            <Text style={styles.sectionTitle}>Resumen</Text>
+            <SectionLabel icon="reader-outline" text="Resumen" />
             <View style={styles.summaryCard}>
               <SummaryRow
                 label="Total gastado"
@@ -283,7 +312,7 @@ export default function StatsScreen() {
             {/* Top transfer destinations */}
             {breakdown!.topAliases.length > 0 && (
               <>
-                <Text style={styles.sectionTitle}>Principales destinatarios</Text>
+                <SectionLabel icon="people-outline" text="Principales destinatarios" />
                 <View style={styles.summaryCard}>
                   {breakdown!.topAliases.map((a, i) => (
                     <View
@@ -310,10 +339,37 @@ export default function StatsScreen() {
           </>
         )}
 
+        {/* Comprobantes que matchean el filtro activo (etiqueta y/o período):
+            los mismos que alimentan los números de arriba. */}
+        {!loading && (selectedTag !== null || selectedMonth !== null) && (
+          <>
+            <SectionLabel
+              icon="receipt-outline"
+              text={`Comprobantes (${filteredReceipts.length})`}
+            />
+            {filteredReceipts.length === 0 ? (
+              <Text style={styles.empty}>No hay comprobantes para este filtro.</Text>
+            ) : (
+              filteredReceipts.map((r) => (
+                <ReceiptCard
+                  key={r.id}
+                  receipt={r}
+                  onPress={() => {
+                    // El detalle hereda este orden para el swipe ‹ › entre
+                    // los comprobantes del filtro.
+                    setReceiptNavIds(filteredReceipts.map((x) => x.id));
+                    router.push(`/receipt/${r.id}`);
+                  }}
+                />
+              ))
+            )}
+          </>
+        )}
+
         {/* Monthly trend (income vs expense) — independent of the filters */}
         {!loading && monthlyTrend.length > 0 && (
           <>
-            <Text style={styles.sectionTitle}>Tendencia mensual</Text>
+            <SectionLabel icon="trending-up-outline" text="Tendencia mensual" />
             <View style={styles.summaryCard}>
               {(() => {
                 const maxTrend = Math.max(
@@ -359,7 +415,7 @@ export default function StatsScreen() {
         {/* Budgets (current month) — independent of the filters */}
         {!loading && budgets.length > 0 && (
           <>
-            <Text style={styles.sectionTitle}>Presupuestos (este mes)</Text>
+            <SectionLabel icon="flag-outline" text="Presupuestos (este mes)" />
             <View style={styles.summaryCard}>
               {budgets.map((b, i) => {
                 const spent = monthSpendByTag[b.tag_name.toLowerCase()] ?? 0;
@@ -388,6 +444,15 @@ export default function StatsScreen() {
           </>
         )}
       </ScrollView>
+    </View>
+  );
+}
+
+function SectionLabel({ icon, text }: { icon: IoniconName; text: string }) {
+  return (
+    <View style={styles.sectionLabelRow}>
+      <Ionicons name={icon} size={12} color={colors.textMuted} />
+      <Text style={styles.sectionTitle}>{text}</Text>
     </View>
   );
 }
@@ -466,14 +531,20 @@ const styles = StyleSheet.create({
     color: colors.text,
     marginBottom: 8,
   },
+  sectionLabelRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    marginTop: 22,
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
   sectionTitle: {
-    fontSize: 14,
+    fontSize: 11,
     fontWeight: '700',
     color: colors.textMuted,
     textTransform: 'uppercase',
-    letterSpacing: 0.8,
-    marginTop: 24,
-    marginBottom: 12,
+    letterSpacing: 0.6,
   },
   empty: {
     fontSize: 14,
@@ -514,6 +585,13 @@ const styles = StyleSheet.create({
     fontWeight: '700',
   },
   // Chart
+  chartCard: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 22,
+    padding: 16,
+  },
   chartWrap: {
     alignItems: 'center',
     paddingVertical: 8,
@@ -560,7 +638,7 @@ const styles = StyleSheet.create({
   // Summary
   summaryCard: {
     backgroundColor: colors.bgElevated,
-    borderRadius: 12,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',

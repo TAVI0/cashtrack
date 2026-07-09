@@ -620,7 +620,9 @@ const isIncomeType = (pt: string | null): boolean =>
  * `totalSpend` counts each receipt ONCE (real total). Slice totals may exceed
  * totalSpend when a receipt has multiple tags.
  * Tag matching/grouping is case-insensitive; the first-seen casing is shown.
- * An optional `monthFilter` ('YYYY-MM') limits rows to that month (via created_at).
+ * An optional `monthFilter` ('YYYY-MM') limits rows to that month, using the
+ * OPERATION date (receipt_date) with created_at as fallback — the period means
+ * "when the payment happened", not "when it was uploaded".
  */
 export function aggregateSpendByTag(
   rows: Array<{
@@ -630,6 +632,7 @@ export function aggregateSpendByTag(
     counterparty_name: string | null;
     counterparty_alias: string | null;
     created_at?: string;
+    receipt_date?: string | null;
   }>,
   filterTag: string | null,
   monthFilter?: string,
@@ -663,9 +666,11 @@ export function aggregateSpendByTag(
   let biggest: { name: string | null; amount: number } | null = null;
 
   for (const row of rows) {
-    // Month filter: skip rows outside the requested month.
-    if (monthFilter && row.created_at) {
-      if (row.created_at.slice(0, 7) !== monthFilter) continue;
+    // Month filter: skip rows outside the requested month. The month comes
+    // from the operation date; upload date only when the receipt has none.
+    const occurred = row.receipt_date || row.created_at;
+    if (monthFilter && occurred) {
+      if (occurred.slice(0, 7) !== monthFilter) continue;
     }
 
     const tags = row.tags ?? [];
@@ -771,8 +776,9 @@ export async function getSpendByTag(
     counterparty_name: string | null;
     counterparty_alias: string | null;
     created_at: string | null;
+    receipt_date: string | null;
   }>(
-    `SELECT tags, amount, payment_type, counterparty_name, counterparty_alias, created_at
+    `SELECT tags, amount, payment_type, counterparty_name, counterparty_alias, created_at, receipt_date
      FROM receipts
      WHERE status != 'ignored'`,
     [],
@@ -784,18 +790,21 @@ export async function getSpendByTag(
     counterparty_name: r.counterparty_name,
     counterparty_alias: r.counterparty_alias,
     created_at: r.created_at ?? undefined,
+    receipt_date: r.receipt_date,
   }));
   return aggregateSpendByTag(parsed, filterTag, monthFilter);
 }
 
 /**
  * Returns distinct 'YYYY-MM' months from non-ignored receipts, sorted DESC.
- * Useful for populating a month selector in the stats screen.
+ * Months come from the OPERATION date (receipt_date), falling back to the
+ * upload date only when the receipt has none — same semantics as the stats
+ * aggregations.
  */
 export async function listAvailableMonths(): Promise<string[]> {
   const db = await getDb();
   const rows = await db.getAllAsync<{ month: string }>(
-    `SELECT DISTINCT substr(created_at, 1, 7) as month
+    `SELECT DISTINCT substr(COALESCE(NULLIF(receipt_date, ''), created_at), 1, 7) as month
      FROM receipts
      WHERE status != 'ignored'
      ORDER BY month DESC`,
@@ -822,15 +831,23 @@ export interface MonthTrend {
  * Income = ingreso/devolucion; expense = everything else (egreso/ajuste/null).
  * Both are absolute sums. Returns the LAST `months` months that have data,
  * sorted ascending (oldest → newest) for left-to-right bar rendering.
+ * The month comes from the OPERATION date (receipt_date), with created_at as
+ * fallback — same semantics as aggregateSpendByTag.
  */
 export function aggregateMonthlyTrend(
-  rows: Array<{ created_at: string | null; amount: number | null; payment_type: string | null }>,
+  rows: Array<{
+    created_at: string | null;
+    amount: number | null;
+    payment_type: string | null;
+    receipt_date?: string | null;
+  }>,
   months: number,
 ): MonthTrend[] {
   const byMonth = new Map<string, { income: number; expense: number }>();
   for (const row of rows) {
-    if (!row.created_at) continue;
-    const month = row.created_at.slice(0, 7);
+    const occurred = row.receipt_date || row.created_at;
+    if (!occurred) continue;
+    const month = occurred.slice(0, 7);
     if (month.length !== 7) continue;
     const abs = Math.abs(row.amount ?? 0);
     const entry = byMonth.get(month) ?? { income: 0, expense: 0 };
@@ -851,8 +868,13 @@ export function aggregateMonthlyTrend(
  */
 export async function getMonthlyTrend(months: number): Promise<MonthTrend[]> {
   const db = await getDb();
-  const rows = await db.getAllAsync<{ created_at: string | null; amount: number | null; payment_type: string | null }>(
-    `SELECT created_at, amount, payment_type FROM receipts WHERE status != 'ignored'`,
+  const rows = await db.getAllAsync<{
+    created_at: string | null;
+    amount: number | null;
+    payment_type: string | null;
+    receipt_date: string | null;
+  }>(
+    `SELECT created_at, amount, payment_type, receipt_date FROM receipts WHERE status != 'ignored'`,
     [],
   );
   return aggregateMonthlyTrend(rows, months);

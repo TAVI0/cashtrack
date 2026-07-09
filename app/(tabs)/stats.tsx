@@ -145,18 +145,26 @@ export default function StatsScreen() {
   const hasSpend = !!breakdown && breakdown.totalSpend > 0;
 
   // Comprobantes que matchean el filtro actual, con la MISMA semántica que
-  // aggregateSpendByTag: no ignorados, mes por created_at, etiqueta
-  // case-insensitive. Así la lista coincide con los números del resumen.
+  // aggregateSpendByTag: no ignorados, mes por fecha de OPERACIÓN
+  // (receipt_date, con created_at de fallback) y etiqueta case-insensitive.
+  // Así la lista coincide con los números del resumen.
   const filteredReceipts = useMemo(() => {
     if (selectedTag === null && selectedMonth === null) return [];
     const norm = (s: string) => s.trim().toLowerCase();
     const tagNorm = selectedTag ? norm(selectedTag) : null;
-    return allReceipts.filter((r) => {
-      if (r.status === 'ignored') return false;
-      if (selectedMonth && r.created_at.slice(0, 7) !== selectedMonth) return false;
-      if (tagNorm && !(r.tags ?? []).some((t) => norm(t) === tagNorm)) return false;
-      return true;
-    });
+    return allReceipts
+      .filter((r) => {
+        if (r.status === 'ignored') return false;
+        const occurred = r.receipt_date || r.created_at;
+        if (selectedMonth && occurred.slice(0, 7) !== selectedMonth) return false;
+        if (tagNorm && !(r.tags ?? []).some((t) => norm(t) === tagNorm)) return false;
+        return true;
+      })
+      .sort((a, b) => {
+        const oa = a.receipt_date || a.created_at;
+        const ob = b.receipt_date || b.created_at;
+        return oa < ob ? 1 : oa > ob ? -1 : 0;
+      });
   }, [allReceipts, selectedTag, selectedMonth]);
 
   return (

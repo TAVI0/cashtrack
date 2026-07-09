@@ -189,6 +189,17 @@ describe('aggregateSpendByTag', () => {
     expect(r.spendCount).toBe(2);
   });
 
+  it('monthFilter uses the OPERATION date (receipt_date) over created_at', () => {
+    const rows = [
+      // Ocurrió en junio pero se cargó en julio → cuenta en JUNIO.
+      { ...row(['comida'], 500, 'egreso', null, null, '2026-07-02T10:00:00.000Z'), receipt_date: '2026-06-28' },
+      // Sin receipt_date → fallback a created_at (julio).
+      { ...row(['comida'], 800, 'egreso', null, null, '2026-07-10T10:00:00.000Z'), receipt_date: null },
+    ];
+    expect(aggregateSpendByTag(rows, null, '2026-06').totalSpend).toBe(500);
+    expect(aggregateSpendByTag(rows, null, '2026-07').totalSpend).toBe(800);
+  });
+
   it('ranks top destinations by full (unsplit) amount, alias preferred over name', () => {
     const rows: Row[] = [
       row(['transporte', 'ocio'], 1000, 'egreso', 'Juan Perez', 'juan.mp'),
@@ -243,5 +254,18 @@ describe('aggregateMonthlyTrend', () => {
 
   it('ignores rows without created_at', () => {
     expect(aggregateMonthlyTrend([tr(null, 5, 'egreso')], 6)).toEqual([]);
+  });
+
+  it('uses the OPERATION date (receipt_date) over created_at', () => {
+    const rows = [
+      // Ocurrió en junio, cargado en julio → barra de JUNIO.
+      { ...tr('2026-07-02T10:00:00.000Z', 400, 'egreso'), receipt_date: '2026-06-30' },
+      // Sin receipt_date → fallback a created_at (julio).
+      { ...tr('2026-07-05T10:00:00.000Z', 100, 'egreso'), receipt_date: null },
+    ];
+    expect(aggregateMonthlyTrend(rows, 6)).toEqual([
+      { month: '2026-06', income: 0, expense: 400 },
+      { month: '2026-07', income: 0, expense: 100 },
+    ]);
   });
 });

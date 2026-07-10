@@ -30,6 +30,7 @@ import { setReceiptNavIds } from '../../lib/receiptNav';
 import {
   listEvents,
   createEvent,
+  updateEvent,
   activateEvent,
   deactivateEvent,
   closeEvent,
@@ -53,8 +54,11 @@ export default function DashboardScreen() {
   // Eventos: abiertos (chips, el activo resaltado) + archivados (modal).
   const [openEvents, setOpenEvents] = useState<Event[]>([]);
   const [closedEvents, setClosedEvents] = useState<Event[]>([]);
-  const [newEventOpen, setNewEventOpen] = useState(false);
-  const [newEventName, setNewEventName] = useState('');
+  // Modal de formulario: crear (editingEvent null) o editar (con el evento).
+  const [eventFormOpen, setEventFormOpen] = useState(false);
+  const [editingEvent, setEditingEvent] = useState<Event | null>(null);
+  const [eventName, setEventName] = useState('');
+  const [eventDescription, setEventDescription] = useState('');
   const [archivedOpen, setArchivedOpen] = useState(false);
 
   // Sólo refetchea al focus si los comprobantes cambiaron desde la última carga.
@@ -75,14 +79,25 @@ export default function DashboardScreen() {
     lastLoadedRef.current = version;
   }, []);
 
-  async function handleCreateEvent() {
-    const name = newEventName.trim();
+  function openEventForm(event: Event | null) {
+    setEditingEvent(event);
+    setEventName(event?.name ?? '');
+    setEventDescription(event?.description ?? '');
+    setEventFormOpen(true);
+  }
+
+  async function handleSaveEvent() {
+    const name = eventName.trim();
     if (!name) return;
     try {
-      const e = await createEvent(name);
-      await activateEvent(e.id); // el evento recién creado arranca activo
-      setNewEventName('');
-      setNewEventOpen(false);
+      if (editingEvent) {
+        await updateEvent(editingEvent.id, { name, description: eventDescription });
+      } else {
+        const e = await createEvent(name, eventDescription);
+        await activateEvent(e.id); // el evento recién creado arranca activo
+      }
+      setEventFormOpen(false);
+      setEditingEvent(null);
       await loadData();
     } catch (err) {
       Alert.alert('Error', (err as Error).message);
@@ -95,9 +110,11 @@ export default function DashboardScreen() {
     await loadData();
   }
 
+  // Long-press: muestra la descripción del evento + las acciones.
   function handleEventLongPress(e: Event) {
-    Alert.alert(e.name, '¿Qué querés hacer con este evento?', [
+    Alert.alert(e.name, e.description || 'Sin descripción.', [
       { text: 'Cancelar', style: 'cancel' },
+      { text: 'Editar', onPress: () => openEventForm(e) },
       {
         text: 'Cerrar (archivar)',
         style: 'destructive',
@@ -219,7 +236,7 @@ export default function DashboardScreen() {
           ))}
           <TouchableOpacity
             style={styles.eventAdd}
-            onPress={() => setNewEventOpen(true)}
+            onPress={() => openEventForm(null)}
             activeOpacity={0.7}
           >
             <Ionicons name="add" size={14} color={colors.textMuted} />
@@ -308,34 +325,47 @@ export default function DashboardScreen() {
         onSuccess={() => { setCapturePickedUris(null); loadData(); }}
       />
 
-      {/* Crear evento */}
+      {/* Crear / editar evento */}
       <Modal
-        visible={newEventOpen}
+        visible={eventFormOpen}
         transparent
         animationType="fade"
-        onRequestClose={() => setNewEventOpen(false)}
+        onRequestClose={() => setEventFormOpen(false)}
       >
-        <Pressable style={styles.sheetBackdrop} onPress={() => setNewEventOpen(false)}>
+        <Pressable style={styles.sheetBackdrop} onPress={() => setEventFormOpen(false)}>
           <Pressable style={styles.eventModalBox} onPress={(e) => e.stopPropagation()}>
-            <Text style={styles.sheetTitle}>Nuevo evento</Text>
+            <Text style={styles.sheetTitle}>
+              {editingEvent ? 'Editar evento' : 'Nuevo evento'}
+            </Text>
             <TextInput
               style={styles.eventInput}
-              value={newEventName}
-              onChangeText={setNewEventName}
+              value={eventName}
+              onChangeText={setEventName}
               placeholder="Ej: Cumple Fran, Salida parque…"
               placeholderTextColor={colors.textMuted}
               autoFocus
-              onSubmitEditing={handleCreateEvent}
+            />
+            <TextInput
+              style={[styles.eventInput, styles.eventInputMultiline]}
+              value={eventDescription}
+              onChangeText={setEventDescription}
+              placeholder="Descripción breve (opcional)"
+              placeholderTextColor={colors.textMuted}
+              multiline
+              numberOfLines={2}
+              textAlignVertical="top"
             />
             <TouchableOpacity
-              style={[styles.sheetBtn, !newEventName.trim() && { opacity: 0.5 }]}
-              onPress={handleCreateEvent}
-              disabled={!newEventName.trim()}
+              style={[styles.sheetBtn, !eventName.trim() && { opacity: 0.5 }]}
+              onPress={handleSaveEvent}
+              disabled={!eventName.trim()}
               activeOpacity={0.8}
             >
-              <Text style={styles.sheetBtnText}>Crear y activar</Text>
+              <Text style={styles.sheetBtnText}>
+                {editingEvent ? 'Guardar cambios' : 'Crear y activar'}
+              </Text>
             </TouchableOpacity>
-            <TouchableOpacity style={styles.sheetCancel} onPress={() => setNewEventOpen(false)}>
+            <TouchableOpacity style={styles.sheetCancel} onPress={() => setEventFormOpen(false)}>
               <Text style={styles.sheetCancelText}>Cancelar</Text>
             </TouchableOpacity>
           </Pressable>
@@ -589,6 +619,10 @@ const styles = StyleSheet.create({
     fontSize: 15,
     color: colors.text,
     backgroundColor: colors.bgInput,
+  },
+  eventInputMultiline: {
+    height: 64,
+    textAlignVertical: 'top',
   },
   archivedRow: {
     flexDirection: 'row',

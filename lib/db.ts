@@ -112,6 +112,7 @@ const MIGRATIONS: Migration[] = [
   { version: 10, up: migrateV10 },
   { version: 11, up: migrateV11 },
   { version: 12, up: migrateV12 },
+  { version: 13, up: migrateV13 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -559,4 +560,9 @@ async function migrateV12(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(
     `CREATE INDEX IF NOT EXISTS idx_receipts_event ON receipts(event_id);`,
   );
+}
+
+/** Descripción breve del evento (se muestra en el menú de long-press). Aditiva. */
+async function migrateV13(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`ALTER TABLE events ADD COLUMN description TEXT;`);
 }

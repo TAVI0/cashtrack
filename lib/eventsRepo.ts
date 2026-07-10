@@ -20,31 +20,58 @@ import { bumpVersion } from './dataVersion';
 export interface Event {
   id: string;
   name: string;
+  /** Breve, opcional — se muestra en el menú de long-press del chip. */
+  description: string | null;
   status: 'open' | 'closed';
   is_active: 0 | 1;
   created_at: string;
   closed_at: string | null;
 }
 
-export async function createEvent(name: string): Promise<Event> {
+export async function createEvent(name: string, description?: string): Promise<Event> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('El evento necesita un nombre.');
   const db = await getDb();
   const event: Event = {
     id: uuidv4(),
     name: trimmed,
+    description: description?.trim() || null,
     status: 'open',
     is_active: 0,
     created_at: new Date().toISOString(),
     closed_at: null,
   };
   await db.runAsync(
-    `INSERT INTO events (id, name, status, is_active, created_at, closed_at)
-     VALUES (?, ?, 'open', 0, ?, NULL)`,
-    [event.id, event.name, event.created_at],
+    `INSERT INTO events (id, name, description, status, is_active, created_at, closed_at)
+     VALUES (?, ?, ?, 'open', 0, ?, NULL)`,
+    [event.id, event.name, event.description, event.created_at],
   );
   bumpVersion('receipts');
   return event;
+}
+
+/** Edita nombre y/o descripción del evento. */
+export async function updateEvent(
+  id: string,
+  patch: { name?: string; description?: string | null },
+): Promise<void> {
+  const db = await getDb();
+  const sets: string[] = [];
+  const params: (string | null)[] = [];
+  if (patch.name !== undefined) {
+    const trimmed = patch.name.trim();
+    if (!trimmed) throw new Error('El evento necesita un nombre.');
+    sets.push('name = ?');
+    params.push(trimmed);
+  }
+  if (patch.description !== undefined) {
+    sets.push('description = ?');
+    params.push(patch.description?.trim() || null);
+  }
+  if (sets.length === 0) return;
+  params.push(id);
+  await db.runAsync(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`, params);
+  bumpVersion('receipts');
 }
 
 /** Lista eventos; sin filtro devuelve todos (abiertos primero, más nuevos arriba). */

@@ -200,6 +200,22 @@ describe('aggregateSpendByTag', () => {
     expect(aggregateSpendByTag(rows, null, '2026-07').totalSpend).toBe(800);
   });
 
+  it('groups destinations via aliasResolver even when counterparty_alias column is stale', () => {
+    const rows: Row[] = [
+      // Mismo humano, dos nombres distintos, columna alias vacía (desincronizada).
+      row(['transporte'], 1000, 'egreso', 'JUAN S ARAUJO', null),
+      row(['transporte'], 500, 'egreso', 'Juan Steven Araujo Oporto', null),
+      row(['transporte'], 300, 'egreso', 'Kiosco', null),
+    ];
+    const resolver = (name: string | null | undefined) => {
+      const n = (name ?? '').toLowerCase();
+      return n.includes('araujo') ? 'AutoXapp' : null;
+    };
+    const r = aggregateSpendByTag(rows, 'transporte', undefined, resolver);
+    expect(r.topAliases[0]).toMatchObject({ alias: 'AutoXapp', isAlias: true, total: 1500, count: 2 });
+    expect(r.topAliases[1]).toMatchObject({ alias: 'Kiosco', isAlias: false, total: 300 });
+  });
+
   it('ranks top destinations by full (unsplit) amount, alias preferred over name', () => {
     const rows: Row[] = [
       row(['transporte', 'ocio'], 1000, 'egreso', 'Juan Perez', 'juan.mp'),

@@ -3,7 +3,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
 import { serializeTags, serializeExtraData, parseTags, parseExtraData } from './json';
 import { findTagByName } from './tagsRepo';
-import { getAliasTagsForName } from './aliasesRepo';
+import { getAliasTagsForName, buildAliasResolver } from './aliasesRepo';
 import { bumpVersion } from './dataVersion';
 import type { ExtractedReceipt, Receipt, Status } from './types';
 
@@ -650,6 +650,13 @@ export function aggregateSpendByTag(
   }>,
   filterTag: string | null,
   monthFilter?: string,
+  /**
+   * Resolver nombre→alias (buildAliasResolver). La columna
+   * receipts.counterparty_alias puede quedar desincronizada de las
+   * asignaciones hechas en alias_names — el resolver es la fuente de verdad
+   * para agrupar destinatarios; la columna queda de fallback.
+   */
+  aliasResolver?: (name: string | null | undefined) => string | null,
 ): SpendBreakdown {
   const norm = (s: string) => s.trim().toLowerCase();
   const filterNorm = filterTag ? norm(filterTag) : null;
@@ -704,7 +711,8 @@ export function aggregateSpendByTag(
     }
 
     // Destination aggregation (full amount, not split).
-    const aliasRaw = row.counterparty_alias?.trim();
+    const resolvedAlias = aliasResolver ? aliasResolver(row.counterparty_name) : null;
+    const aliasRaw = (resolvedAlias ?? row.counterparty_alias)?.trim();
     const nameRaw = row.counterparty_name?.trim();
     const destLabel = aliasRaw || nameRaw;
     if (abs > 0 && destLabel) {
@@ -806,7 +814,8 @@ export async function getSpendByTag(
     created_at: r.created_at ?? undefined,
     receipt_date: r.receipt_date,
   }));
-  return aggregateSpendByTag(parsed, filterTag, monthFilter);
+  const resolver = await buildAliasResolver().catch(() => null);
+  return aggregateSpendByTag(parsed, filterTag, monthFilter, resolver ?? undefined);
 }
 
 /**

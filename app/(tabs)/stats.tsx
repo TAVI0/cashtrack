@@ -27,6 +27,7 @@ import { formatMoney } from '../../lib/format';
 import PieChart, { type PieSlice } from '../../components/PieChart';
 import ReceiptCard from '../../components/ReceiptCard';
 import { setReceiptNavIds } from '../../lib/receiptNav';
+import { useAliasResolver } from '../../lib/useAliasResolver';
 import type { Receipt } from '../../lib/types';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -62,7 +63,9 @@ export default function StatsScreen() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [monthSpendByTag, setMonthSpendByTag] = useState<Record<string, number>>({});
   const [allReceipts, setAllReceipts] = useState<Receipt[]>([]);
+  const [expandedDest, setExpandedDest] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
+  const resolveAlias = useAliasResolver();
 
   // Recarga al recuperar el focus SOLO si los datos cambiaron desde la última
   // carga (versión bumpeada por alguna mutación). Sin cambios → cero setState.
@@ -143,6 +146,38 @@ export default function StatsScreen() {
   }
 
   const hasSpend = !!breakdown && breakdown.totalSpend > 0;
+
+  /**
+   * Comprobantes de GASTO de un destinatario (drill-down de "Principales
+   * destinatarios"), con la misma semántica que la agregación: no ignorados,
+   * sin ingresos/devoluciones, período por fecha de operación, etiqueta del
+   * filtro, y destino resuelto por alias (alias_names) con fallback a la
+   * columna y al nombre crudo.
+   */
+  function destinationReceipts(label: string): Receipt[] {
+    const key = label.trim().toLowerCase();
+    const norm = (s: string) => s.trim().toLowerCase();
+    const tagNorm = selectedTag ? norm(selectedTag) : null;
+    return allReceipts
+      .filter((r) => {
+        if (r.status === 'ignored') return false;
+        if (r.payment_type === 'ingreso' || r.payment_type === 'devolucion') return false;
+        const occurred = r.receipt_date || r.created_at;
+        if (selectedMonth && occurred.slice(0, 7) !== selectedMonth) return false;
+        if (tagNorm && !(r.tags ?? []).some((t) => norm(t) === tagNorm)) return false;
+        const dest = (
+          resolveAlias(r.counterparty_name) ??
+          r.counterparty_alias ??
+          r.counterparty_name
+        )?.trim();
+        return !!dest && dest.toLowerCase() === key;
+      })
+      .sort((a, b) => {
+        const oa = a.receipt_date || a.created_at;
+        const ob = b.receipt_date || b.created_at;
+        return oa < ob ? 1 : oa > ob ? -1 : 0;
+      });
+  }
 
   // Chips de etiqueta ordenadas de más a menos usadas DENTRO del período
   // seleccionado (misma semántica de fecha de operación que los agregados).
@@ -341,25 +376,60 @@ export default function StatsScreen() {
               <>
                 <SectionLabel icon="people-outline" text="Principales destinatarios" />
                 <View style={styles.summaryCard}>
-                  {breakdown!.topAliases.map((a, i) => (
-                    <View
-                      key={`${a.alias}-${i}`}
-                      style={[styles.summaryRow, i > 0 && styles.summaryRowBorder]}
-                    >
-                      <View style={{ flex: 1 }}>
-                        <Text style={styles.summaryValue} numberOfLines={1}>
-                          {a.alias}
-                        </Text>
-                        <Text style={styles.summarySubLabel}>
-                          {a.isAlias ? 'alias' : 'nombre'} · {a.count}{' '}
-                          {a.count === 1 ? 'transferencia' : 'transferencias'}
-                        </Text>
+                  {breakdown!.topAliases.map((a, i) => {
+                    const destKey = a.alias.trim().toLowerCase();
+                    const isExpanded = expandedDest === destKey;
+                    const drillDown = isExpanded ? destinationReceipts(a.alias) : [];
+                    return (
+                      <View key={`${a.alias}-${i}`}>
+                        <TouchableOpacity
+                          style={[styles.summaryRow, i > 0 && styles.summaryRowBorder]}
+                          onPress={() => setExpandedDest(isExpanded ? null : destKey)}
+                          activeOpacity={0.7}
+                        >
+                          <Ionicons
+                            name={isExpanded ? 'chevron-down' : 'chevron-forward'}
+                            size={14}
+                            color={colors.textMuted}
+                            style={{ marginRight: 8 }}
+                          />
+                          <View style={{ flex: 1 }}>
+                            <Text style={styles.summaryValue} numberOfLines={1}>
+                              {a.alias}
+                            </Text>
+                            <Text style={styles.summarySubLabel}>
+                              {a.isAlias ? 'alias · ' : ''}
+                              {a.count} {a.count === 1 ? 'transferencia' : 'transferencias'}
+                            </Text>
+                          </View>
+                          <Text style={[styles.summaryValue, { color: colors.danger }]}>
+                            {formatMoney(a.total, { hidden })}
+                          </Text>
+                        </TouchableOpacity>
+                        {isExpanded && (
+                          <View style={styles.destDrilldown}>
+                            {drillDown.length === 0 ? (
+                              <Text style={styles.summarySubLabel}>
+                                Sin comprobantes en este filtro.
+                              </Text>
+                            ) : (
+                              drillDown.map((r) => (
+                                <ReceiptCard
+                                  key={r.id}
+                                  receipt={r}
+                                  variant="compact"
+                                  onPress={() => {
+                                    setReceiptNavIds(drillDown.map((x) => x.id));
+                                    router.push(`/receipt/${r.id}`);
+                                  }}
+                                />
+                              ))
+                            )}
+                          </View>
+                        )}
                       </View>
-                      <Text style={[styles.summaryValue, { color: colors.danger }]}>
-                        {formatMoney(a.total, { hidden })}
-                      </Text>
-                    </View>
-                  ))}
+                    );
+                  })}
                 </View>
               </>
             )}
@@ -693,6 +763,10 @@ const styles = StyleSheet.create({
     fontSize: 16,
     fontWeight: '700',
     color: colors.text,
+  },
+  destDrilldown: {
+    paddingHorizontal: 12,
+    paddingBottom: 10,
   },
   // Monthly trend
   trendMonth: {

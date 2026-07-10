@@ -144,6 +144,25 @@ export default function StatsScreen() {
 
   const hasSpend = !!breakdown && breakdown.totalSpend > 0;
 
+  // Chips de etiqueta ordenadas de más a menos usadas DENTRO del período
+  // seleccionado (misma semántica de fecha de operación que los agregados).
+  // Cambiar el período reordena las chips.
+  const orderedTags = useMemo(() => {
+    const counts = new Map<string, number>();
+    for (const r of allReceipts) {
+      if (r.status === 'ignored') continue;
+      const occurred = r.receipt_date || r.created_at;
+      if (selectedMonth && occurred.slice(0, 7) !== selectedMonth) continue;
+      for (const t of r.tags ?? []) {
+        const k = t.trim().toLowerCase();
+        if (k) counts.set(k, (counts.get(k) ?? 0) + 1);
+      }
+    }
+    return [...usedTags].sort(
+      (a, b) => (counts.get(b.toLowerCase()) ?? 0) - (counts.get(a.toLowerCase()) ?? 0),
+    );
+  }, [usedTags, allReceipts, selectedMonth]);
+
   // Comprobantes que matchean el filtro actual, con la MISMA semántica que
   // aggregateSpendByTag: no ignorados, mes por fecha de OPERACIÓN
   // (receipt_date, con created_at de fallback) y etiqueta case-insensitive.
@@ -190,7 +209,7 @@ export default function StatsScreen() {
             active={selectedTag === null}
             onPress={() => setSelectedTag(null)}
           />
-          {usedTags.map((tag) => (
+          {orderedTags.map((tag) => (
             <TagChip
               key={tag}
               label={tag}

@@ -16,14 +16,17 @@ import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import * as ImagePicker from 'expo-image-picker';
 import CaptureModal from '../../components/CaptureModal';
+import ReceiptCard from '../../components/ReceiptCard';
 import { useHideAmounts } from '../../lib/hideAmounts';
+import { Ionicons } from '@expo/vector-icons';
 import {
   getDashboardStats,
-  getCategoryBreakdown,
+  listReceipts,
   clearAllReceipts,
   type DashboardStats,
-  type CategoryBreakdown,
 } from '../../lib/receipts';
+import type { Receipt } from '../../lib/types';
+import { setReceiptNavIds } from '../../lib/receiptNav';
 import { formatMoney } from '../../lib/format';
 import { getVersion } from '../../lib/dataVersion';
 
@@ -31,8 +34,8 @@ export default function DashboardScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const [stats, setStats] = useState<DashboardStats | null>(null);
-  const [categories, setCategories] = useState<CategoryBreakdown[]>([]);
-  const { hidden } = useHideAmounts();
+  const [lastReceipts, setLastReceipts] = useState<Receipt[]>([]);
+  const { hidden, toggle } = useHideAmounts();
   const [refreshing, setRefreshing] = useState(false);
   const [addOpen, setAddOpen] = useState(false);
   const [capturePickedUris, setCapturePickedUris] = useState<string[] | null>(null);
@@ -42,12 +45,12 @@ export default function DashboardScreen() {
 
   const loadData = useCallback(async () => {
     const version = getVersion('receipts');
-    const [s, c] = await Promise.all([
+    const [s, recent] = await Promise.all([
       getDashboardStats().catch(() => ({ total: 0, confirmed: 0, pending: 0, allTimeTotal: 0 })),
-      getCategoryBreakdown().catch(() => []),
+      listReceipts({ limit: 5 }).catch(() => [] as Receipt[]),
     ]);
     setStats(s);
-    setCategories(c);
+    setLastReceipts(recent);
     lastLoadedRef.current = version;
   }, []);
 
@@ -137,13 +140,34 @@ export default function DashboardScreen() {
       ) : (
         <>
           <View style={styles.grid}>
-            {/* El balance es EL dato del dashboard: primero y más grande. */}
-            <StatCard
-              label="Balance total"
-              value={formatMoney(stats.allTimeTotal, { signed: true, hidden })}
-              color={stats.allTimeTotal >= 0 ? colors.success : colors.danger}
-              wide
-            />
+            {/* El balance es EL dato del dashboard: primero y más grande.
+                El ojo togglea "ocultar montos" en toda la app (acceso rápido
+                al mismo switch de Ajustes → Privacidad). */}
+            <View style={[styles.card, styles.cardWide]}>
+              <View style={styles.balanceHeader}>
+                <Text style={styles.cardLabel}>Balance total</Text>
+                <TouchableOpacity
+                  onPress={toggle}
+                  activeOpacity={0.7}
+                  hitSlop={{ top: 10, bottom: 10, left: 10, right: 10 }}
+                >
+                  <Ionicons
+                    name={hidden ? 'eye-off-outline' : 'eye-outline'}
+                    size={18}
+                    color={colors.textMuted}
+                  />
+                </TouchableOpacity>
+              </View>
+              <Text
+                style={[
+                  styles.cardValue,
+                  styles.cardValueHero,
+                  { color: stats.allTimeTotal >= 0 ? colors.success : colors.danger },
+                ]}
+              >
+                {formatMoney(stats.allTimeTotal, { signed: true, hidden })}
+              </Text>
+            </View>
             <StatCard label="Total" value={String(stats.total)} />
             <StatCard
               label="Pendientes"
@@ -153,19 +177,25 @@ export default function DashboardScreen() {
             />
           </View>
 
-          {categories.length > 0 && (
+          {/* Últimos comprobantes ingresados (por fecha de carga), compactos */}
+          {lastReceipts.length > 0 && (
             <View style={styles.section}>
-              <Text style={styles.sectionTitle}>Por categoría</Text>
-              {categories.map((item, idx) => (
-                <View key={idx} style={styles.categoryRow}>
-                  <Text style={styles.categoryName}>{item.category ?? 'Sin categoría'}</Text>
-                  <View style={styles.categoryRight}>
-                    <Text style={styles.categoryCount}>
-                      {item.count} {item.count === 1 ? 'comp.' : 'comps.'}
-                    </Text>
-                    <Text style={styles.categoryAmount}>{formatMoney(item.total, { hidden })}</Text>
-                  </View>
-                </View>
+              <View style={styles.sectionHeaderRow}>
+                <Text style={styles.sectionTitle}>Últimos comprobantes</Text>
+                <TouchableOpacity onPress={() => router.push('/history')} activeOpacity={0.7}>
+                  <Text style={styles.sectionLink}>Ver todos</Text>
+                </TouchableOpacity>
+              </View>
+              {lastReceipts.map((r) => (
+                <ReceiptCard
+                  key={r.id}
+                  receipt={r}
+                  variant="compact"
+                  onPress={() => {
+                    setReceiptNavIds(lastReceipts.map((x) => x.id));
+                    router.push(`/receipt/${r.id}`);
+                  }}
+                />
               ))}
             </View>
           )}
@@ -311,43 +341,30 @@ const styles = StyleSheet.create({
   section: {
     marginTop: 28,
   },
+  sectionHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 10,
+    paddingHorizontal: 2,
+  },
   sectionTitle: {
     fontSize: 11,
     fontWeight: '700',
     color: colors.textMuted,
     textTransform: 'uppercase',
     letterSpacing: 0.6,
-    marginBottom: 10,
-    paddingHorizontal: 2,
   },
-  categoryRow: {
+  sectionLink: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: colors.accent,
+  },
+  balanceHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    backgroundColor: colors.bgElevated,
-    borderRadius: 16,
-    padding: 14,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: colors.border,
-  },
-  categoryName: {
-    fontSize: 14,
-    color: colors.text,
-    fontWeight: '600',
-    flex: 1,
-  },
-  categoryRight: {
-    alignItems: 'flex-end',
-  },
-  categoryCount: {
-    fontSize: 12,
-    color: colors.textMuted,
-  },
-  categoryAmount: {
-    fontSize: 15,
-    fontWeight: '700',
-    color: colors.accent,
+    marginBottom: 4,
   },
   clearBtn: {
     marginTop: 40,

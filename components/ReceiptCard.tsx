@@ -9,6 +9,14 @@ interface Props {
   receipt: Receipt;
   subtitle?: string;
   onPress: () => void;
+  /**
+   * Variante de visualización estandarizada:
+   * - "full" (default): card de lista con fecha, tags, badge y subtítulo.
+   * - "compact": una sola fila acostada (nombre + fecha | monto) para
+   *   resúmenes — últimos comprobantes del inicio, drill-down de
+   *   destinatarios en stats, etc.
+   */
+  variant?: 'full' | 'compact';
 }
 
 const STATUS_LABEL: Record<Status, string> = {
@@ -23,7 +31,7 @@ const STATUS_COLOR: Record<Status, { bg: string; text: string }> = {
   ignored: { bg: colors.statusIgnoredBg, text: colors.statusIgnoredText },
 };
 
-export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
+export default function ReceiptCard({ receipt, subtitle, onPress, variant = 'full' }: Props) {
   const { hidden } = useHideAmounts();
   const resolveAlias = useAliasResolver();
 
@@ -48,6 +56,28 @@ export default function ReceiptCard({ receipt, subtitle, onPress }: Props) {
       : undefined);
 
   const statusColors = STATUS_COLOR[receipt.status];
+
+  if (variant === 'compact') {
+    return (
+      <TouchableOpacity
+        style={[styles.compactCard, receipt.status === 'ignored' && styles.cardIgnored]}
+        onPress={onPress}
+        activeOpacity={0.75}
+      >
+        <View style={styles.compactLeft}>
+          <Text style={styles.compactName} numberOfLines={1}>
+            {displayName}
+          </Text>
+          <Text style={styles.compactDate} numberOfLines={1}>
+            {dateTimeStr}
+          </Text>
+        </View>
+        <Text style={[styles.compactAmount, { color: amountColor }]} numberOfLines={1}>
+          {hidden ? '••••••' : amountText}
+        </Text>
+      </TouchableOpacity>
+    );
+  }
 
   return (
     <TouchableOpacity
@@ -144,6 +174,38 @@ const styles = StyleSheet.create({
   },
   cardIgnored: {
     opacity: 0.55,
+  },
+  // Variante compacta (una fila acostada)
+  compactCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 12,
+    backgroundColor: colors.bgElevated,
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: colors.border,
+    paddingHorizontal: 14,
+    paddingVertical: 10,
+    marginBottom: 8,
+  },
+  compactLeft: {
+    flex: 1,
+  },
+  compactName: {
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
+  },
+  compactDate: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 1,
+  },
+  compactAmount: {
+    fontSize: 14,
+    fontWeight: '700',
+    flexShrink: 0,
+    fontVariant: ['tabular-nums'],
   },
   mainRow: {
     flexDirection: 'row',

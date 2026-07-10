@@ -4,5 +4,5 @@
     "strict": true,
     "types": ["jest"]
   },
-  "exclude": ["node_modules", "_scaffold_tmp"]
+  "exclude": ["node_modules", "_scaffold_tmp", "supabase"]
 }

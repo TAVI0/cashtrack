@@ -38,6 +38,7 @@ import {
   type RecurringReminder,
 } from '../../lib/recurringRepo';
 import { scheduleRecurringReminders } from '../../lib/notifications';
+import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
   listLookups,
   createLookup,
@@ -828,6 +829,54 @@ function RecurringModal({
   );
 }
 
+/** Sección Cuenta: visible sólo con Supabase configurado (fase 1). */
+function AccountSection() {
+  const [email, setEmail] = useState<string | null>(null);
+
+  useFocusEffect(
+    useCallback(() => {
+      if (!supabase) return;
+      supabase.auth.getUser().then(({ data }) => {
+        setEmail(data.user?.email ?? null);
+      });
+    }, []),
+  );
+
+  if (!isSupabaseConfigured) return null;
+
+  function handleSignOut() {
+    Alert.alert('Cerrar sesión', '¿Cerrar la sesión en este dispositivo?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Cerrar sesión',
+        style: 'destructive',
+        onPress: () => {
+          supabase?.auth.signOut();
+        },
+      },
+    ]);
+  }
+
+  return (
+    <CollapsibleSection title="Cuenta">
+      {email && (
+        <Text style={{ fontSize: 13, color: colors.textMuted, paddingVertical: 8 }}>
+          Sesión iniciada como {email}
+        </Text>
+      )}
+      <TouchableOpacity
+        onPress={handleSignOut}
+        activeOpacity={0.7}
+        style={{ paddingVertical: 10 }}
+      >
+        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.danger }}>
+          Cerrar sesión
+        </Text>
+      </TouchableOpacity>
+    </CollapsibleSection>
+  );
+}
+
 export default function SettingsScreen() {
   const insets = useSafeAreaInsets();
   return (
@@ -846,6 +895,7 @@ export default function SettingsScreen() {
         <LookupSection kind="payment_method" title="Métodos de pago" />
         <LookupSection kind="document_type" title="Tipos de documento" />
         <DataSection />
+        <AccountSection />
       </ScrollView>
     </View>
   );

@@ -12,6 +12,7 @@ import {
 } from '../lib/notifications';
 import { colors } from '../lib/theme';
 import VersionBadge from '../components/VersionBadge';
+import AuthGate from '../components/AuthGate';
 
 export default function RootLayout() {
   useEffect(() => {
@@ -34,12 +35,14 @@ export default function RootLayout() {
   return (
     <View style={{ flex: 1, backgroundColor: colors.bg }}>
       <StatusBar style="light" />
-      <Stack
-        screenOptions={{
-          headerShown: false,
-          contentStyle: { backgroundColor: colors.bg },
-        }}
-      />
+      <AuthGate>
+        <Stack
+          screenOptions={{
+            headerShown: false,
+            contentStyle: { backgroundColor: colors.bg },
+          }}
+        />
+      </AuthGate>
       <VersionBadge />
     </View>
   );

@@ -323,10 +323,10 @@ npm install uuid @react-native-async-storage/async-storage
 | # | Decisión | Estado | Notas |
 |---|---|---|---|
 | 1 | Guardar imagen original del comprobante | Pendiente | Recomendado: sí. Campo `image_uri` ya en schema, desactivado por ahora |
-| 2 | Migrar API key a proxy serverless | Pendiente (al escalar) | Supabase Edge Functions o Cloudflare Workers |
-| 3 | Sync nube multi-usuario | Futuro | Supabase. Tabla `sync_log` ya preparada |
+| 2 | Migrar API key a proxy serverless | **Implementado (2026-07-10), pendiente de deploy** | Fase 1 del plan multiusuario: Edge Function `supabase/functions/extract` (modelo y max_tokens pineados server-side) + Supabase Auth con login en la app (`components/AuthGate.tsx`). Modo legacy (key en cliente) sigue activo hasta configurar `EXPO_PUBLIC_SUPABASE_URL/ANON_KEY`; después, rotar la key vieja. Setup: `supabase/README.md`. Registro público deshabilitado hasta la fase de créditos |
+| 3 | Sync nube multi-usuario | Futuro (fase 2 del plan multiusuario) | Supabase Postgres + RLS. Tabla `sync_log` ya preparada |
 | 4 | Cumplimiento Ley 25.326 (datos personales AR) | Pendiente (si hay multi-usuario) | No aplica mientras sea solo uso personal |
-| 5 | Deduplicación de comprobantes | Futuro | Usar `image_hash` + `receipt_number` + `amount` + `receipt_date` |
+| 5 | Deduplicación de comprobantes | **Implementado (2026-07-10)** | Hash SHA-256 exacto pre-IA (`lib/imageHash.ts`, migración v11) + heurístico difuso `findRecentDuplicate` post-IA |
 | 6 | Export a contador (CSV / PDF) | Futuro | Filtrar por rango de fechas y exportar |
 
 ---

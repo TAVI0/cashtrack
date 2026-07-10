@@ -110,6 +110,7 @@ const MIGRATIONS: Migration[] = [
   { version: 8, up: migrateV8 },
   { version: 9, up: migrateV9 },
   { version: 10, up: migrateV10 },
+  { version: 11, up: migrateV11 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -527,4 +528,11 @@ async function migrateV9(db: SQLiteDatabase): Promise<void> {
 async function migrateV10(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`ALTER TABLE aliases ADD COLUMN tags TEXT NOT NULL DEFAULT '[]';`);
   await db.execAsync(`DROP TABLE IF EXISTS alias_tags;`);
+}
+
+/** Índice para el lookup de duplicados exactos por hash de imagen. */
+async function migrateV11(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(
+    `CREATE INDEX IF NOT EXISTS idx_receipts_image_hash ON receipts(image_hash);`,
+  );
 }

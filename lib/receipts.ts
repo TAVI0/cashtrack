@@ -408,6 +408,20 @@ export async function listAllUsedTags(): Promise<string[]> {
 // ---------------------------------------------------------------------------
 
 /**
+ * Exact duplicate lookup by image hash (SHA-256 of the manipulated base64).
+ * Unlike findRecentDuplicate this is byte-exact and has no time window: the
+ * same picture uploaded twice always matches, regardless of status.
+ */
+export async function findReceiptByImageHash(hash: string): Promise<Receipt | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<Record<string, unknown>>(
+    'SELECT * FROM receipts WHERE image_hash = ? ORDER BY created_at DESC LIMIT 1',
+    [hash],
+  );
+  return row ? hydrateRow(row) : null;
+}
+
+/**
  * Looks for a recently-inserted receipt that appears to be a duplicate.
  * Matches on: amount (±0.01), receipt_date (within 1 day), AND
  * counterparty_name (same value, case-insensitive).

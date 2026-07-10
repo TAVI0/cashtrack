@@ -21,7 +21,9 @@ import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
 import { extractReceipt } from '../lib/extractReceipt';
-import { insertReceipt, findRecentDuplicate } from '../lib/receipts';
+import { insertReceipt, findRecentDuplicate, findReceiptByImageHash } from '../lib/receipts';
+import { hashImageBase64 } from '../lib/imageHash';
+import { formatMoney } from '../lib/format';
 import { schedulePendingReminderIfNeeded } from '../lib/notifications';
 import TagPicker from './TagPicker';
 
@@ -103,6 +105,30 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true },
       );
       const imageBase64 = manipulated.base64!;
+
+      // Dedup EXACTO por hash, ANTES de llamar a la IA: la misma imagen
+      // subida dos veces se detecta sin gastar tokens. El chequeo difuso
+      // (monto/fecha/contraparte) de más abajo queda como red para capturas
+      // distintas del mismo pago.
+      const imageHash = hashImageBase64(imageBase64);
+      const exactDup = await findReceiptByImageHash(imageHash);
+      if (exactDup) {
+        const dupDate = exactDup.created_at.slice(0, 10).split('-').reverse().join('/');
+        const dupAmount =
+          exactDup.amount !== null ? formatMoney(exactDup.amount, { currency: exactDup.currency }) : 'sin monto';
+        const shouldContinue = await new Promise<boolean>((resolve) => {
+          Alert.alert(
+            'Comprobante repetido',
+            `Esta imagen exacta ya fue cargada el ${dupDate} (${dupAmount}). ¿Procesar igual?`,
+            [
+              { text: 'Saltar', style: 'cancel', onPress: () => resolve(false) },
+              { text: 'Procesar igual', onPress: () => resolve(true) },
+            ],
+          );
+        });
+        if (!shouldContinue) return { uri, ok: false, error: 'duplicado_exacto_saltado' };
+      }
+
       const extracted = await extractReceipt({ imageBase64, mediaType: 'image/jpeg' });
 
       const duplicate = await findRecentDuplicate({
@@ -131,6 +157,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
 
       const { id, status } = await insertReceipt(extracted, {
         imageUri: persistedUri,
+        imageHash,
         description: note.trim() || undefined,
         tags,
       });

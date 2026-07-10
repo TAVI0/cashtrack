@@ -43,7 +43,7 @@ const styles = StyleSheet.create({
   section: {
     marginBottom: 12,
     backgroundColor: colors.bgElevated,
-    borderRadius: 12,
+    borderRadius: 22,
     borderWidth: 1,
     borderColor: colors.border,
     overflow: 'hidden',

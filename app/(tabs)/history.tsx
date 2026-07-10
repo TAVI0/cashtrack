@@ -553,7 +553,7 @@ const styles = StyleSheet.create({
     marginBottom: 12,
   },
   title: {
-    fontSize: 22,
+    fontSize: 24,
     fontWeight: 'bold',
     color: colors.text,
   },
@@ -633,7 +633,7 @@ const styles = StyleSheet.create({
   filtersPanel: {
     backgroundColor: colors.bgElevated,
     marginHorizontal: 16,
-    borderRadius: 12,
+    borderRadius: 16,
     borderWidth: 1,
     borderColor: colors.border,
     paddingVertical: 12,

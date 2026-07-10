@@ -534,7 +534,7 @@ const styles = StyleSheet.create({
     paddingBottom: 48,
   },
   screenTitle: {
-    fontSize: 26,
+    fontSize: 24,
     fontWeight: '700',
     color: colors.text,
     marginBottom: 8,

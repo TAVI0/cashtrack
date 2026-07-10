@@ -47,7 +47,14 @@ export function decideStatus(
  */
 export async function insertReceipt(
   extracted: ExtractedReceipt,
-  opts: { imageUri?: string; imageHash?: string; description?: string; tags?: string[] } = {},
+  opts: {
+    imageUri?: string;
+    imageHash?: string;
+    description?: string;
+    tags?: string[];
+    /** Evento activo al momento de la captura (checkbox marcado). */
+    eventId?: string;
+  } = {},
 ): Promise<{ id: string; status: 'pending' | 'confirmed' | 'ignored'; needsReview: 0 | 1 }> {
   const db = await getDb();
   const id = uuidv4();
@@ -105,7 +112,7 @@ export async function insertReceipt(
         payment_method, payment_type, document_type,
         category, subcategory, tags, description,
         status, ai_confidence, ai_raw_response, needs_review,
-        image_uri, image_hash, extra_data
+        image_uri, image_hash, extra_data, event_id
       ) VALUES (
         ?, ?, ?,
         ?, ?,
@@ -118,7 +125,7 @@ export async function insertReceipt(
         ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
-        ?, ?, ?
+        ?, ?, ?, ?
       )`,
       [
         id, now, now,
@@ -134,6 +141,7 @@ export async function insertReceipt(
         status, extracted.confidence, aiRaw, needsReview,
         opts.imageUri ?? null, opts.imageHash ?? null,
         serializeExtraData(extracted.extra_data ?? {}),
+        opts.eventId ?? null,
       ],
     );
 
@@ -202,7 +210,7 @@ export async function updateReceipt(id: string, patch: Partial<Receipt>): Promis
     'receipt_number', 'reference_code', 'payment_method', 'payment_type', 'document_type',
     'category', 'subcategory', 'tags', 'description',
     'status', 'ai_confidence', 'ai_raw_response', 'needs_review',
-    'image_uri', 'image_hash', 'extra_data',
+    'image_uri', 'image_hash', 'extra_data', 'event_id',
   ]);
 
   const cols = Object.keys(patch).filter(
@@ -514,7 +522,7 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
     'payment_platform',
     'receipt_number', 'reference_code', 'payment_method', 'payment_type', 'document_type',
     'category', 'subcategory', 'tags', 'description',
-    'image_uri', 'image_hash', 'extra_data',
+    'image_uri', 'image_hash', 'extra_data', 'event_id',
   ]);
 
   const safe = Object.fromEntries(
@@ -534,7 +542,7 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       payment_method, payment_type, document_type,
       category, subcategory, tags, description,
       status, ai_confidence, ai_raw_response, needs_review,
-      image_uri, image_hash, extra_data
+      image_uri, image_hash, extra_data, event_id
     ) VALUES (
       ?, ?, ?,
       ?, ?,
@@ -547,7 +555,7 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       ?, ?, ?,
       ?, ?, ?, ?,
       'confirmed', NULL, NULL, 0,
-      ?, ?, ?
+      ?, ?, ?, ?
     )`,
     [
       id, now, now,
@@ -564,6 +572,7 @@ export async function createManualReceipt(patch: Partial<Receipt>): Promise<{ id
       safe.description ?? null,
       safe.image_uri ?? null, safe.image_hash ?? null,
       serializeExtraData(safe.extra_data ?? {}),
+      safe.event_id ?? null,
     ],
   );
 

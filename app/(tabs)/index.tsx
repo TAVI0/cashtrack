@@ -27,6 +27,16 @@ import {
 } from '../../lib/receipts';
 import type { Receipt } from '../../lib/types';
 import { setReceiptNavIds } from '../../lib/receiptNav';
+import {
+  listEvents,
+  createEvent,
+  activateEvent,
+  deactivateEvent,
+  closeEvent,
+  reopenEvent,
+  type Event,
+} from '../../lib/eventsRepo';
+import { TextInput } from 'react-native';
 import { formatMoney } from '../../lib/format';
 import { getVersion } from '../../lib/dataVersion';
 
@@ -40,19 +50,64 @@ export default function DashboardScreen() {
   const [addOpen, setAddOpen] = useState(false);
   const [capturePickedUris, setCapturePickedUris] = useState<string[] | null>(null);
 
+  // Eventos: abiertos (chips, el activo resaltado) + archivados (modal).
+  const [openEvents, setOpenEvents] = useState<Event[]>([]);
+  const [closedEvents, setClosedEvents] = useState<Event[]>([]);
+  const [newEventOpen, setNewEventOpen] = useState(false);
+  const [newEventName, setNewEventName] = useState('');
+  const [archivedOpen, setArchivedOpen] = useState(false);
+
   // Sólo refetchea al focus si los comprobantes cambiaron desde la última carga.
   const lastLoadedRef = useRef<number | null>(null);
 
   const loadData = useCallback(async () => {
     const version = getVersion('receipts');
-    const [s, recent] = await Promise.all([
+    const [s, recent, open, closed] = await Promise.all([
       getDashboardStats().catch(() => ({ total: 0, confirmed: 0, pending: 0, allTimeTotal: 0 })),
       listReceipts({ limit: 5 }).catch(() => [] as Receipt[]),
+      listEvents('open').catch(() => [] as Event[]),
+      listEvents('closed').catch(() => [] as Event[]),
     ]);
     setStats(s);
     setLastReceipts(recent);
+    setOpenEvents(open);
+    setClosedEvents(closed);
     lastLoadedRef.current = version;
   }, []);
+
+  async function handleCreateEvent() {
+    const name = newEventName.trim();
+    if (!name) return;
+    try {
+      const e = await createEvent(name);
+      await activateEvent(e.id); // el evento recién creado arranca activo
+      setNewEventName('');
+      setNewEventOpen(false);
+      await loadData();
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
+
+  async function handleToggleActive(e: Event) {
+    if (e.is_active) await deactivateEvent(e.id);
+    else await activateEvent(e.id);
+    await loadData();
+  }
+
+  function handleEventLongPress(e: Event) {
+    Alert.alert(e.name, '¿Qué querés hacer con este evento?', [
+      { text: 'Cancelar', style: 'cancel' },
+      {
+        text: 'Cerrar (archivar)',
+        style: 'destructive',
+        onPress: async () => {
+          await closeEvent(e.id);
+          await loadData();
+        },
+      },
+    ]);
+  }
 
   useFocusEffect(
     useCallback(() => {
@@ -135,6 +190,44 @@ export default function DashboardScreen() {
         <Text style={styles.primaryAddText}>＋  Agregar comprobante</Text>
       </TouchableOpacity>
 
+      {/* Eventos: el activo pre-marca el checkbox al cargar comprobantes */}
+      <View style={{ marginBottom: 20 }}>
+        <View style={styles.sectionHeaderRow}>
+          <Text style={styles.sectionTitle}>Eventos</Text>
+          {closedEvents.length > 0 && (
+            <TouchableOpacity onPress={() => setArchivedOpen(true)} activeOpacity={0.7}>
+              <Text style={styles.sectionLink}>Archivados ({closedEvents.length})</Text>
+            </TouchableOpacity>
+          )}
+        </View>
+        <View style={styles.eventChipsRow}>
+          {openEvents.map((e) => (
+            <TouchableOpacity
+              key={e.id}
+              style={[styles.eventChip, !!e.is_active && styles.eventChipActive]}
+              onPress={() => handleToggleActive(e)}
+              onLongPress={() => handleEventLongPress(e)}
+              activeOpacity={0.75}
+            >
+              <Text
+                style={[styles.eventChipText, !!e.is_active && styles.eventChipTextActive]}
+                numberOfLines={1}
+              >
+                {e.is_active ? '● ' : ''}{e.name}
+              </Text>
+            </TouchableOpacity>
+          ))}
+          <TouchableOpacity
+            style={styles.eventAdd}
+            onPress={() => setNewEventOpen(true)}
+            activeOpacity={0.7}
+          >
+            <Ionicons name="add" size={14} color={colors.textMuted} />
+            <Text style={styles.eventAddText}>Nuevo</Text>
+          </TouchableOpacity>
+        </View>
+      </View>
+
       {stats === null ? (
         <ActivityIndicator size="large" color={colors.accent} />
       ) : (
@@ -214,6 +307,72 @@ export default function DashboardScreen() {
         onClose={() => setCapturePickedUris(null)}
         onSuccess={() => { setCapturePickedUris(null); loadData(); }}
       />
+
+      {/* Crear evento */}
+      <Modal
+        visible={newEventOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setNewEventOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setNewEventOpen(false)}>
+          <Pressable style={styles.eventModalBox} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>Nuevo evento</Text>
+            <TextInput
+              style={styles.eventInput}
+              value={newEventName}
+              onChangeText={setNewEventName}
+              placeholder="Ej: Cumple Fran, Salida parque…"
+              placeholderTextColor={colors.textMuted}
+              autoFocus
+              onSubmitEditing={handleCreateEvent}
+            />
+            <TouchableOpacity
+              style={[styles.sheetBtn, !newEventName.trim() && { opacity: 0.5 }]}
+              onPress={handleCreateEvent}
+              disabled={!newEventName.trim()}
+              activeOpacity={0.8}
+            >
+              <Text style={styles.sheetBtnText}>Crear y activar</Text>
+            </TouchableOpacity>
+            <TouchableOpacity style={styles.sheetCancel} onPress={() => setNewEventOpen(false)}>
+              <Text style={styles.sheetCancelText}>Cancelar</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
+
+      {/* Eventos archivados */}
+      <Modal
+        visible={archivedOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setArchivedOpen(false)}
+      >
+        <Pressable style={styles.sheetBackdrop} onPress={() => setArchivedOpen(false)}>
+          <Pressable style={styles.eventModalBox} onPress={(e) => e.stopPropagation()}>
+            <Text style={styles.sheetTitle}>Eventos archivados</Text>
+            {closedEvents.map((e) => (
+              <View key={e.id} style={styles.archivedRow}>
+                <Text style={styles.archivedName} numberOfLines={1}>{e.name}</Text>
+                <TouchableOpacity
+                  onPress={async () => {
+                    await reopenEvent(e.id);
+                    await loadData();
+                    setArchivedOpen(false);
+                  }}
+                  activeOpacity={0.7}
+                >
+                  <Text style={styles.sectionLink}>Reabrir</Text>
+                </TouchableOpacity>
+              </View>
+            ))}
+            <TouchableOpacity style={styles.sheetCancel} onPress={() => setArchivedOpen(false)}>
+              <Text style={styles.sheetCancelText}>Cerrar</Text>
+            </TouchableOpacity>
+          </Pressable>
+        </Pressable>
+      </Modal>
 
       {/* Add sheet */}
       <Modal
@@ -365,6 +524,86 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     marginBottom: 4,
+  },
+  // Eventos
+  eventChipsRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    alignItems: 'center',
+    gap: 8,
+  },
+  eventChip: {
+    borderRadius: 999,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    backgroundColor: colors.bgInput,
+    borderWidth: 1,
+    borderColor: colors.border,
+    maxWidth: 200,
+  },
+  eventChipActive: {
+    backgroundColor: 'rgba(79,142,247,0.15)',
+    borderColor: colors.accent,
+  },
+  eventChipText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  eventChipTextActive: {
+    color: colors.accent,
+  },
+  eventAdd: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    borderRadius: 999,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderColor: colors.border,
+    paddingHorizontal: 12,
+    paddingVertical: 7,
+  },
+  eventAddText: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: colors.textMuted,
+  },
+  eventModalBox: {
+    marginHorizontal: 24,
+    marginTop: 'auto',
+    marginBottom: 'auto',
+    backgroundColor: colors.bgElevated,
+    borderRadius: 22,
+    borderWidth: 1,
+    borderColor: colors.border,
+    padding: 20,
+    gap: 10,
+  },
+  eventInput: {
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 12,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 15,
+    color: colors.text,
+    backgroundColor: colors.bgInput,
+  },
+  archivedRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    gap: 12,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: colors.border,
+  },
+  archivedName: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
   },
   clearBtn: {
     marginTop: 40,

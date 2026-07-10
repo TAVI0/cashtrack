@@ -24,6 +24,8 @@ import { extractReceipt } from '../lib/extractReceipt';
 import { insertReceipt, findRecentDuplicate, findReceiptByImageHash } from '../lib/receipts';
 import { hashImageBase64 } from '../lib/imageHash';
 import { formatMoney } from '../lib/format';
+import { getActiveEvent, type Event } from '../lib/eventsRepo';
+import { Ionicons } from '@expo/vector-icons';
 import { schedulePendingReminderIfNeeded } from '../lib/notifications';
 import TagPicker from './TagPicker';
 
@@ -63,6 +65,10 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const insets = useSafeAreaInsets();
 
+  // Evento activo ("el de hoy"): pre-marca el checkbox para toda la tanda.
+  const [activeEvent, setActiveEvent] = useState<Event | null>(null);
+  const [includeInEvent, setIncludeInEvent] = useState(true);
+
   // Cuando cambian las URIs (modal recién abierto), reseteamos estado.
   useEffect(() => {
     if (uris.length > 0) {
@@ -70,6 +76,10 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       setTagsByImage(uris.map(() => []));
       setCurrentIndex(0);
       setProgress(null);
+      setIncludeInEvent(true);
+      getActiveEvent()
+        .then(setActiveEvent)
+        .catch(() => setActiveEvent(null));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedUris]);
@@ -160,6 +170,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         imageHash,
         description: note.trim() || undefined,
         tags,
+        eventId: includeInEvent && activeEvent ? activeEvent.id : undefined,
       });
       return { uri, ok: true, id, status };
     } catch (err) {
@@ -292,6 +303,24 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
               onOpenChange={setTagPickerOpen}
             />
 
+            {activeEvent && (
+              <TouchableOpacity
+                style={styles.eventRow}
+                onPress={() => setIncludeInEvent((v) => !v)}
+                activeOpacity={0.7}
+                disabled={loading}
+              >
+                <Ionicons
+                  name={includeInEvent ? 'checkbox' : 'square-outline'}
+                  size={20}
+                  color={includeInEvent ? colors.accent : colors.textMuted}
+                />
+                <Text style={styles.eventRowText} numberOfLines={1}>
+                  Parte de «{activeEvent.name}»
+                </Text>
+              </TouchableOpacity>
+            )}
+
             <Text style={styles.noteLabel}>Nota</Text>
             <TextInput
               style={styles.noteInput}
@@ -407,6 +436,18 @@ const styles = StyleSheet.create({
     fontSize: 13,
     fontWeight: '600',
     color: colors.textMuted,
+  },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 12,
+  },
+  eventRowText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
   },
   noteInput: {
     borderWidth: 1,

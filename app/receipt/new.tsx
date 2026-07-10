@@ -1,4 +1,4 @@
-import { useState } from 'react';
+import { useEffect, useState } from 'react';
 import {
   View,
   Text,
@@ -12,6 +12,8 @@ import {
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { createManualReceipt } from '../../lib/receipts';
+import { getActiveEvent, type Event } from '../../lib/eventsRepo';
+import { Ionicons } from '@expo/vector-icons';
 import TagPicker from '../../components/TagPicker';
 import TypeToggle from '../../components/TypeToggle';
 import DateTimeField from '../../components/DateTimeField';
@@ -34,6 +36,15 @@ export default function NewReceiptScreen() {
   const [paymentType, setPaymentType] = useState('egreso');
   const [description, setDescription] = useState('');
 
+  // Evento activo: pre-marca "parte del evento" como en la captura con foto.
+  const [activeEvent, setActiveEvent] = useState<Event | null>(null);
+  const [includeInEvent, setIncludeInEvent] = useState(true);
+  useEffect(() => {
+    getActiveEvent()
+      .then(setActiveEvent)
+      .catch(() => setActiveEvent(null));
+  }, []);
+
   async function handleSave() {
     setSaving(true);
     try {
@@ -48,6 +59,7 @@ export default function NewReceiptScreen() {
         tags,
         payment_type: paymentType || null,
         description: description || null,
+        event_id: includeInEvent && activeEvent ? activeEvent.id : null,
       });
       // Navigate to the newly-created receipt so user can review it
       router.replace(`/receipt/${id}`);
@@ -142,6 +154,23 @@ export default function NewReceiptScreen() {
         textAlignVertical="top"
       />
 
+      {activeEvent && (
+        <TouchableOpacity
+          style={styles.eventRow}
+          onPress={() => setIncludeInEvent((v) => !v)}
+          activeOpacity={0.7}
+        >
+          <Ionicons
+            name={includeInEvent ? 'checkbox' : 'square-outline'}
+            size={20}
+            color={includeInEvent ? colors.accent : colors.textMuted}
+          />
+          <Text style={styles.eventRowText} numberOfLines={1}>
+            Parte de «{activeEvent.name}»
+          </Text>
+        </TouchableOpacity>
+      )}
+
       <View style={styles.actions}>
         <TouchableOpacity
           style={[styles.btn, styles.btnPrimary, saving && styles.btnDisabled]}
@@ -216,6 +245,18 @@ const styles = StyleSheet.create({
   inputMultiline: {
     height: 80,
     textAlignVertical: 'top',
+  },
+  eventRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 8,
+    marginTop: 16,
+  },
+  eventRowText: {
+    flex: 1,
+    fontSize: 14,
+    fontWeight: '600',
+    color: colors.text,
   },
   actions: {
     gap: 12,

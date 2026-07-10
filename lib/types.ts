@@ -140,4 +140,6 @@ export interface Receipt {
   image_hash: string | null;
   /** Deserialized on read; serialized to JSON string on write. */
   extra_data: Record<string, unknown>;
+  /** Evento al que pertenece la transacción (tabla events), o null. */
+  event_id: string | null;
 }

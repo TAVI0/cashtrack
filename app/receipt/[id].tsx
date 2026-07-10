@@ -37,6 +37,7 @@ import { colors } from '../../lib/theme';
 import { formatSignedAmount, formatMoney } from '../../lib/format';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfidenceRing from '../../components/ConfidenceRing';
+import { listEvents, type Event } from '../../lib/eventsRepo';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { getReceiptNav } from '../../lib/receiptNav';
 
@@ -135,6 +136,11 @@ export default function ReceiptDetailScreen() {
   const [editing, setEditing] = useState(isFromCapture);
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
 
+  // Eventos: todos (para mostrar el nombre aunque esté archivado) y modal
+  // de asignación (sólo se puede asignar a eventos ABIERTOS).
+  const [allEvents, setAllEvents] = useState<Event[]>([]);
+  const [eventModalOpen, setEventModalOpen] = useState(false);
+
   // Relación de aspecto real de la imagen (ancho/alto). Casi siempre es una
   // captura de pantalla de celular (vertical, ~0.46): se muestra alta y
   // angosta en vez de aplastada en una franja horizontal.
@@ -218,8 +224,20 @@ export default function ReceiptDetailScreen() {
       })
       .finally(() => setLoading(false));
     reloadAliases();
+    listEvents().then(setAllEvents).catch(() => null);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [id]);
+
+  async function handleAssignEvent(eventId: string | null) {
+    if (!id || !receipt) return;
+    setEventModalOpen(false);
+    try {
+      await updateReceipt(id, { event_id: eventId });
+      setReceipt({ ...receipt, event_id: eventId });
+    } catch (err) {
+      Alert.alert('Error', (err as Error).message);
+    }
+  }
 
   // Swipe horizontal (sólo en modo lectura) → comprobante anterior/siguiente
   // según el orden de la lista desde la que se abrió el detalle.
@@ -557,6 +575,52 @@ export default function ReceiptDetailScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Event assignment modal */}
+      <Modal
+        visible={eventModalOpen}
+        transparent
+        animationType="fade"
+        onRequestClose={() => setEventModalOpen(false)}
+      >
+        <TouchableOpacity
+          style={styles.aliasBackdrop}
+          activeOpacity={1}
+          onPress={() => setEventModalOpen(false)}
+        >
+          <TouchableOpacity activeOpacity={1} style={styles.aliasBox}>
+            <Text style={styles.aliasTitle}>Asignar a un evento</Text>
+            <ScrollView style={styles.aliasList}>
+              {allEvents.filter((e) => e.status === 'open').map((e) => {
+                const isCurrent = receipt?.event_id === e.id;
+                return (
+                  <TouchableOpacity
+                    key={e.id}
+                    style={[styles.aliasItem, isCurrent && styles.aliasItemActive]}
+                    onPress={() => handleAssignEvent(e.id)}
+                  >
+                    <Text style={styles.aliasItemText}>
+                      {e.name} {isCurrent ? '✓' : ''}
+                    </Text>
+                    {!!e.is_active && (
+                      <Text style={styles.aliasItemSubtext}>activo hoy</Text>
+                    )}
+                  </TouchableOpacity>
+                );
+              })}
+            </ScrollView>
+            {receipt?.event_id && (
+              <TouchableOpacity
+                style={[styles.btn, styles.btnIgnore]}
+                onPress={() => handleAssignEvent(null)}
+                activeOpacity={0.75}
+              >
+                <Text style={styles.btnIgnoreText}>Quitar del evento</Text>
+              </TouchableOpacity>
+            )}
+          </TouchableOpacity>
+        </TouchableOpacity>
+      </Modal>
+
       {/* Image lightbox */}
       <Modal
         visible={lightboxVisible}
@@ -884,6 +948,29 @@ export default function ReceiptDetailScreen() {
                     </View>
                   ))}
                 </View>
+              );
+            })()}
+
+            {/* Evento: mostrar/cambiar/asignar (sólo eventos abiertos) */}
+            {(() => {
+              const current = receipt.event_id
+                ? allEvents.find((e) => e.id === receipt.event_id)
+                : null;
+              const openEvents = allEvents.filter((e) => e.status === 'open');
+              if (!current && openEvents.length === 0) return null;
+              return (
+                <TouchableOpacity
+                  style={styles.eventAssignRow}
+                  onPress={() => setEventModalOpen(true)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons name="balloon-outline" size={14} color={colors.accent} />
+                  <Text style={styles.eventAssignText} numberOfLines={1}>
+                    {current
+                      ? `Evento: ${current.name}${current.status === 'closed' ? ' (archivado)' : ''}  ·  cambiar`
+                      : 'Asignar a un evento'}
+                  </Text>
+                </TouchableOpacity>
               );
             })()}
 
@@ -1400,6 +1487,19 @@ const styles = StyleSheet.create({
     lineHeight: 22,
     color: colors.text,
     marginTop: 2,
+  },
+  eventAssignRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingVertical: 4,
+    marginBottom: 14,
+    alignSelf: 'flex-start',
+  },
+  eventAssignText: {
+    fontSize: 12,
+    color: colors.accent,
+    fontWeight: '600',
   },
   readEmpty: {
     fontSize: 14,

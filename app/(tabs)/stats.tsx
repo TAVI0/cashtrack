@@ -28,6 +28,7 @@ import PieChart, { type PieSlice } from '../../components/PieChart';
 import ReceiptCard from '../../components/ReceiptCard';
 import { setReceiptNavIds } from '../../lib/receiptNav';
 import { useAliasResolver } from '../../lib/useAliasResolver';
+import { listEvents, type Event } from '../../lib/eventsRepo';
 import type { Receipt } from '../../lib/types';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -63,6 +64,7 @@ export default function StatsScreen() {
   const [budgets, setBudgets] = useState<Budget[]>([]);
   const [monthSpendByTag, setMonthSpendByTag] = useState<Record<string, number>>({});
   const [allReceipts, setAllReceipts] = useState<Receipt[]>([]);
+  const [events, setEvents] = useState<Event[]>([]);
   const [expandedDest, setExpandedDest] = useState<string | null>(null);
   const [reloadToken, setReloadToken] = useState(0);
   const resolveAlias = useAliasResolver();
@@ -90,8 +92,10 @@ export default function StatsScreen() {
       listBudgets(),
       getSpendByTag(null, currentMonth()),
       listReceipts({ limit: 500 }),
+      listEvents(),
     ])
-      .then(([tags, months, trend, bdg, monthBreakdown, receipts]) => {
+      .then(([tags, months, trend, bdg, monthBreakdown, receipts, evts]) => {
+        setEvents(evts);
         if (!active) return;
         setUsedTags(tags);
         setAvailableMonths(months);
@@ -505,6 +509,44 @@ export default function StatsScreen() {
                   </View>
                 ));
               })()}
+            </View>
+          </>
+        )}
+
+        {/* Eventos: costo total por evento (sin filtro de período — un evento
+            cruza meses). Gasto = egresos, misma convención que el resto. */}
+        {!loading && events.length > 0 && (
+          <>
+            <SectionLabel icon="balloon-outline" text="Eventos" />
+            <View style={styles.summaryCard}>
+              {events.map((e, i) => {
+                const rs = allReceipts.filter(
+                  (r) => r.event_id === e.id && r.status !== 'ignored',
+                );
+                const spend = rs.reduce((acc, r) => {
+                  if (r.payment_type === 'ingreso' || r.payment_type === 'devolucion') return acc;
+                  return acc + Math.abs(r.amount ?? 0);
+                }, 0);
+                return (
+                  <View
+                    key={e.id}
+                    style={[styles.summaryRow, i > 0 && styles.summaryRowBorder]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <Text style={styles.summaryValue} numberOfLines={1}>
+                        {e.name}
+                      </Text>
+                      <Text style={styles.summarySubLabel}>
+                        {e.status === 'closed' ? 'archivado · ' : e.is_active ? 'activo hoy · ' : ''}
+                        {rs.length} {rs.length === 1 ? 'comprobante' : 'comprobantes'}
+                      </Text>
+                    </View>
+                    <Text style={[styles.summaryValue, { color: colors.danger }]}>
+                      {formatMoney(spend, { hidden })}
+                    </Text>
+                  </View>
+                );
+              })}
             </View>
           </>
         )}

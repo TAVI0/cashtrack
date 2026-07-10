@@ -111,6 +111,7 @@ const MIGRATIONS: Migration[] = [
   { version: 9, up: migrateV9 },
   { version: 10, up: migrateV10 },
   { version: 11, up: migrateV11 },
+  { version: 12, up: migrateV12 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -534,5 +535,28 @@ async function migrateV10(db: SQLiteDatabase): Promise<void> {
 async function migrateV11(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(
     `CREATE INDEX IF NOT EXISTS idx_receipts_image_hash ON receipts(image_hash);`,
+  );
+}
+
+/**
+ * Eventos: agrupar comprobantes por ocasión (cumple, salida, viaje).
+ * status open|closed (cerrado = archivado, reabrible); is_active marca EL
+ * evento de hoy (a lo sumo uno — invariante que mantiene eventsRepo).
+ * Aditiva: no toca datos existentes.
+ */
+async function migrateV12(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS events (
+      id          TEXT PRIMARY KEY,
+      name        TEXT NOT NULL,
+      status      TEXT NOT NULL DEFAULT 'open',
+      is_active   INTEGER NOT NULL DEFAULT 0,
+      created_at  TEXT NOT NULL,
+      closed_at   TEXT
+    );
+  `);
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN event_id TEXT;`);
+  await db.execAsync(
+    `CREATE INDEX IF NOT EXISTS idx_receipts_event ON receipts(event_id);`,
   );
 }

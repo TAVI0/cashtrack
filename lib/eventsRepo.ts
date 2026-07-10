@@ -1,0 +1,108 @@
+/**
+ * lib/eventsRepo.ts
+ * Eventos: agrupar comprobantes por ocasión de la vida real (cumple, salida,
+ * viaje) para comparar costos en estadísticas.
+ *
+ * Modelo (spec aprobada 10/7/2026):
+ * - Ciclo de vida: open | closed. Cerrado = archivado, no aparece en la lista
+ *   principal, REABRIBLE.
+ * - Activación: is_active marca "el evento de HOY" — A LO SUMO UNO activo
+ *   (invariante mantenida acá: activar uno desactiva el resto; cerrar
+ *   también desactiva). El activo pre-marca el checkbox en la captura.
+ * - La asignación de comprobantes existentes admite cualquier evento ABIERTO.
+ */
+
+import 'react-native-get-random-values';
+import { v4 as uuidv4 } from 'uuid';
+import { getDb } from './db';
+import { bumpVersion } from './dataVersion';
+
+export interface Event {
+  id: string;
+  name: string;
+  status: 'open' | 'closed';
+  is_active: 0 | 1;
+  created_at: string;
+  closed_at: string | null;
+}
+
+export async function createEvent(name: string): Promise<Event> {
+  const trimmed = name.trim();
+  if (!trimmed) throw new Error('El evento necesita un nombre.');
+  const db = await getDb();
+  const event: Event = {
+    id: uuidv4(),
+    name: trimmed,
+    status: 'open',
+    is_active: 0,
+    created_at: new Date().toISOString(),
+    closed_at: null,
+  };
+  await db.runAsync(
+    `INSERT INTO events (id, name, status, is_active, created_at, closed_at)
+     VALUES (?, ?, 'open', 0, ?, NULL)`,
+    [event.id, event.name, event.created_at],
+  );
+  bumpVersion('receipts');
+  return event;
+}
+
+/** Lista eventos; sin filtro devuelve todos (abiertos primero, más nuevos arriba). */
+export async function listEvents(status?: 'open' | 'closed'): Promise<Event[]> {
+  const db = await getDb();
+  const where = status ? `WHERE status = ?` : '';
+  const params = status ? [status] : [];
+  const rows = await db.getAllAsync<Event>(
+    `SELECT * FROM events ${where}
+     ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, is_active DESC, created_at DESC`,
+    params,
+  );
+  return rows;
+}
+
+/** El evento activo ("de hoy"), o null. */
+export async function getActiveEvent(): Promise<Event | null> {
+  const db = await getDb();
+  const row = await db.getFirstAsync<Event>(
+    `SELECT * FROM events WHERE is_active = 1 AND status = 'open' LIMIT 1`,
+  );
+  return row ?? null;
+}
+
+/** Activa un evento abierto y desactiva cualquier otro (invariante: uno solo). */
+export async function activateEvent(id: string): Promise<void> {
+  const db = await getDb();
+  await db.withTransactionAsync(async () => {
+    await db.runAsync(`UPDATE events SET is_active = 0 WHERE is_active = 1`);
+    await db.runAsync(
+      `UPDATE events SET is_active = 1 WHERE id = ? AND status = 'open'`,
+      [id],
+    );
+  });
+  bumpVersion('receipts');
+}
+
+export async function deactivateEvent(id: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(`UPDATE events SET is_active = 0 WHERE id = ?`, [id]);
+  bumpVersion('receipts');
+}
+
+/** Cierra (archiva) el evento. Deja de estar activo; sus comprobantes lo conservan. */
+export async function closeEvent(id: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE events SET status = 'closed', is_active = 0, closed_at = ? WHERE id = ?`,
+    [new Date().toISOString(), id],
+  );
+  bumpVersion('receipts');
+}
+
+export async function reopenEvent(id: string): Promise<void> {
+  const db = await getDb();
+  await db.runAsync(
+    `UPDATE events SET status = 'open', closed_at = NULL WHERE id = ?`,
+    [id],
+  );
+  bumpVersion('receipts');
+}

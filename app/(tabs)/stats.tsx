@@ -514,8 +514,9 @@ export default function StatsScreen() {
           </>
         )}
 
-        {/* Eventos: costo total por evento (sin filtro de período — un evento
-            cruza meses). Gasto = egresos, misma convención que el resto. */}
+        {/* Eventos: NETO por evento (sin filtro de período — un evento cruza
+            meses). Misma convención que el balance: ingreso/devolución suma,
+            el resto resta. Un evento con ingresos descuenta su costo real. */}
         {!loading && events.length > 0 && (
           <>
             <SectionLabel icon="balloon-outline" text="Eventos" />
@@ -524,9 +525,11 @@ export default function StatsScreen() {
                 const rs = allReceipts.filter(
                   (r) => r.event_id === e.id && r.status !== 'ignored',
                 );
-                const spend = rs.reduce((acc, r) => {
-                  if (r.payment_type === 'ingreso' || r.payment_type === 'devolucion') return acc;
-                  return acc + Math.abs(r.amount ?? 0);
+                const net = rs.reduce((acc, r) => {
+                  const amount = Math.abs(r.amount ?? 0);
+                  const isPositive =
+                    r.payment_type === 'ingreso' || r.payment_type === 'devolucion';
+                  return acc + (isPositive ? amount : -amount);
                 }, 0);
                 return (
                   <View
@@ -543,8 +546,13 @@ export default function StatsScreen() {
                         {rs.length} {rs.length === 1 ? 'comprobante' : 'comprobantes'}
                       </Text>
                     </View>
-                    <Text style={[styles.summaryValue, { color: colors.danger }]}>
-                      {formatMoney(spend, { hidden })}
+                    <Text
+                      style={[
+                        styles.summaryValue,
+                        { color: net >= 0 ? colors.success : colors.danger },
+                      ]}
+                    >
+                      {formatMoney(net, { signed: true, hidden })}
                     </Text>
                   </View>
                 );

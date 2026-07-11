@@ -38,6 +38,7 @@ import { formatSignedAmount, formatMoney } from '../../lib/format';
 import CollapsibleSection from '../../components/CollapsibleSection';
 import ConfidenceRing from '../../components/ConfidenceRing';
 import { listEvents, type Event } from '../../lib/eventsRepo';
+import { eventTone } from '../../lib/eventColors';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { getReceiptNav } from '../../lib/receiptNav';
 
@@ -492,6 +493,17 @@ export default function ReceiptDetailScreen() {
   const isPending = receipt.status === 'pending';
   const isIgnored = receipt.status === 'ignored';
 
+  const aliasMatch = aliasResolver(receipt.counterparty_name);
+
+  // Evento asignado: chip en el hero + cajas tintadas con variantes a tono.
+  const currentEvent = receipt.event_id
+    ? allEvents.find((e) => e.id === receipt.event_id) ?? null
+    : null;
+  const evTone = currentEvent ? eventTone(currentEvent.color) : null;
+  const cardTint = evTone
+    ? { borderColor: evTone.border, backgroundColor: evTone.card }
+    : null;
+
   // Signed amount for header display
   const { text: signedAmountText, color: signedAmountColor } = formatSignedAmount({
     amount: receipt.amount,
@@ -599,6 +611,7 @@ export default function ReceiptDetailScreen() {
                     onPress={() => handleAssignEvent(e.id)}
                   >
                     <Text style={styles.aliasItemText}>
+                      <Text style={{ color: eventTone(e.color).main }}>●</Text>{'  '}
                       {e.name} {isCurrent ? '✓' : ''}
                     </Text>
                     {!!e.is_active && (
@@ -726,27 +739,41 @@ export default function ReceiptDetailScreen() {
           </View>
         )}
 
-        {/* Amount hero: chips de tipo/estado + monto grande + creado/modif. */}
-        <View style={styles.heroCard}>
+        {/* Amount hero: chips de tipo/evento/estado + monto grande +
+            fecha del comprobante y contraparte. */}
+        <View style={[styles.heroCard, cardTint]}>
           <View style={styles.heroChipsRow}>
-            {receipt.payment_type ? (() => {
-              const isPositive =
-                receipt.payment_type === 'ingreso' || receipt.payment_type === 'devolucion';
-              const tone = isPositive ? colors.success : colors.danger;
-              const bg = isPositive ? 'rgba(46,189,133,0.12)' : 'rgba(239,83,80,0.12)';
-              return (
-                <View style={[styles.heroChip, { backgroundColor: bg }]}>
-                  <Ionicons
-                    name={isPositive ? 'arrow-down-outline' : 'arrow-up-outline'}
-                    size={12}
-                    color={tone}
-                  />
-                  <Text style={[styles.heroChipText, { color: tone }]}>
-                    {TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type}
+            <View style={styles.heroChipsLeft}>
+              {receipt.payment_type ? (() => {
+                const isPositive =
+                  receipt.payment_type === 'ingreso' || receipt.payment_type === 'devolucion';
+                const tone = isPositive ? colors.success : colors.danger;
+                const bg = isPositive ? 'rgba(46,189,133,0.12)' : 'rgba(239,83,80,0.12)';
+                return (
+                  <View style={[styles.heroChip, { backgroundColor: bg }]}>
+                    <Ionicons
+                      name={isPositive ? 'arrow-down-outline' : 'arrow-up-outline'}
+                      size={12}
+                      color={tone}
+                    />
+                    <Text style={[styles.heroChipText, { color: tone }]}>
+                      {TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type}
+                    </Text>
+                  </View>
+                );
+              })() : null}
+              {currentEvent && evTone && (
+                <View style={[styles.heroChip, { backgroundColor: evTone.bg, flexShrink: 1 }]}>
+                  <Ionicons name="balloon-outline" size={12} color={evTone.main} />
+                  <Text
+                    style={[styles.heroChipText, { color: evTone.main, flexShrink: 1 }]}
+                    numberOfLines={1}
+                  >
+                    {currentEvent.name}
                   </Text>
                 </View>
-              );
-            })() : <View />}
+              )}
+            </View>
             {STATUS_META[receipt.status] && (
               <View style={[styles.heroChip, { backgroundColor: STATUS_META[receipt.status].bg }]}>
                 <Ionicons
@@ -771,25 +798,41 @@ export default function ReceiptDetailScreen() {
             {hidden ? '••••••' : signedAmountText}
           </Text>
 
-          <View style={styles.heroDivider} />
-          <View style={styles.heroMetaRow}>
-            <View style={styles.heroMetaCol}>
-              <Text style={styles.heroMetaLabel}>Creado</Text>
-              <Text style={styles.heroMetaValue}>{formatStamp(receipt.created_at)}</Text>
-            </View>
-            {receipt.updated_at && receipt.updated_at !== receipt.created_at ? (
-              <View style={styles.heroMetaCol}>
-                <Text style={styles.heroMetaLabel}>Modificado</Text>
-                <Text style={styles.heroMetaValue}>{formatStamp(receipt.updated_at)}</Text>
-              </View>
-            ) : null}
-          </View>
+          {(receipt.receipt_date || receipt.counterparty_name) && (
+            <>
+              <View style={styles.heroDivider} />
+              {receipt.receipt_date ? (
+                <View style={styles.heroMetaCol}>
+                  <Text style={styles.heroMetaLabel}>Fecha del comprobante</Text>
+                  <Text style={styles.heroMetaValue}>
+                    {formatReadDate(receipt.receipt_date, receipt.receipt_time)}
+                  </Text>
+                </View>
+              ) : null}
+              {receipt.counterparty_name ? (
+                <View style={[styles.heroMetaCol, receipt.receipt_date && { marginTop: 10 }]}>
+                  <Text style={styles.heroMetaLabel}>Contraparte</Text>
+                  <View style={styles.detailValueRow}>
+                    <Text style={styles.heroMetaValue} selectable>
+                      {receipt.counterparty_name}
+                    </Text>
+                    {aliasMatch ? (
+                      <View style={styles.aliasTag}>
+                        <Ionicons name="pricetag" size={9} color={colors.textMuted} />
+                        <Text style={styles.aliasTagText}>{aliasMatch}</Text>
+                      </View>
+                    ) : null}
+                  </View>
+                </View>
+              ) : null}
+            </>
+          )}
         </View>
 
         {/* Card "Comprobante": preview recortado desde arriba (como el
             object-top del diseño) + botón Ampliar → lightbox. */}
         {receipt.image_uri ? (
-          <View style={styles.card}>
+          <View style={[styles.card, cardTint]}>
             <View style={styles.receiptHeader}>
               <View style={styles.receiptHeaderLeft}>
                 <View style={styles.receiptIconCircle}>
@@ -868,7 +911,6 @@ export default function ReceiptDetailScreen() {
 
             {/* Card Detalle: filas con ícono */}
             {(() => {
-              const aliasMatch = aliasResolver(receipt.counterparty_name);
               const rows: Array<{
                 icon: IoniconName;
                 label: string;
@@ -876,22 +918,9 @@ export default function ReceiptDetailScreen() {
                 tag?: string | null;
               }> = [
                 {
-                  icon: 'swap-horizontal',
-                  label: 'Tipo de operación',
-                  value: receipt.payment_type
-                    ? TYPE_LABELS[receipt.payment_type] ?? receipt.payment_type
-                    : null,
-                },
-                {
                   icon: 'calendar-outline',
-                  label: 'Fecha del comprobante',
-                  value: formatReadDate(receipt.receipt_date, receipt.receipt_time),
-                },
-                {
-                  icon: 'people-outline',
-                  label: 'Contraparte',
-                  value: receipt.counterparty_name,
-                  tag: aliasMatch,
+                  label: 'Creado',
+                  value: formatStamp(receipt.created_at),
                 },
                 {
                   icon: 'wallet-outline',
@@ -924,7 +953,7 @@ export default function ReceiptDetailScreen() {
                 );
               }
               return (
-                <View style={styles.cardNoPad}>
+                <View style={[styles.cardNoPad, cardTint]}>
                   <Text style={styles.cardHeaderLabel}>Detalle</Text>
                   {present.map((r) => (
                     <View key={r.label} style={styles.detailRow}>
@@ -953,21 +982,19 @@ export default function ReceiptDetailScreen() {
 
             {/* Evento: mostrar/cambiar/asignar (sólo eventos abiertos) */}
             {(() => {
-              const current = receipt.event_id
-                ? allEvents.find((e) => e.id === receipt.event_id)
-                : null;
               const openEvents = allEvents.filter((e) => e.status === 'open');
-              if (!current && openEvents.length === 0) return null;
+              if (!currentEvent && openEvents.length === 0) return null;
+              const tint = evTone?.main ?? colors.accent;
               return (
                 <TouchableOpacity
                   style={styles.eventAssignRow}
                   onPress={() => setEventModalOpen(true)}
                   activeOpacity={0.7}
                 >
-                  <Ionicons name="balloon-outline" size={14} color={colors.accent} />
-                  <Text style={styles.eventAssignText} numberOfLines={1}>
-                    {current
-                      ? `Evento: ${current.name}${current.status === 'closed' ? ' (archivado)' : ''}  ·  cambiar`
+                  <Ionicons name="balloon-outline" size={14} color={tint} />
+                  <Text style={[styles.eventAssignText, { color: tint }]} numberOfLines={1}>
+                    {currentEvent
+                      ? `Evento: ${currentEvent.name}${currentEvent.status === 'closed' ? ' (archivado)' : ''}  ·  cambiar`
                       : 'Asignar a un evento'}
                   </Text>
                 </TouchableOpacity>
@@ -976,7 +1003,7 @@ export default function ReceiptDetailScreen() {
 
             {/* Card Descripción */}
             {receipt.description ? (
-              <View style={styles.card}>
+              <View style={[styles.card, cardTint]}>
                 <View style={styles.sectionLabelRow}>
                   <Ionicons name="document-text-outline" size={12} color={colors.textMuted} />
                   <Text style={styles.sectionLabel}>Descripción</Text>
@@ -1349,6 +1376,13 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
+    gap: 8,
+  },
+  heroChipsLeft: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 1,
   },
   heroChip: {
     flexDirection: 'row',
@@ -1375,12 +1409,7 @@ const styles = StyleSheet.create({
     marginTop: 16,
     marginBottom: 12,
   },
-  heroMetaRow: {
-    flexDirection: 'row',
-    gap: 12,
-  },
   heroMetaCol: {
-    flex: 1,
     gap: 2,
   },
   heroMetaLabel: {

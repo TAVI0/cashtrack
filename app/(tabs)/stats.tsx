@@ -29,6 +29,7 @@ import ReceiptCard from '../../components/ReceiptCard';
 import { setReceiptNavIds } from '../../lib/receiptNav';
 import { useAliasResolver } from '../../lib/useAliasResolver';
 import { listEvents, type Event } from '../../lib/eventsRepo';
+import { eventTone } from '../../lib/eventColors';
 import type { Receipt } from '../../lib/types';
 
 type IoniconName = ComponentProps<typeof Ionicons>['name'];
@@ -534,6 +535,7 @@ export default function StatsScreen() {
                   >
                     <View style={{ flex: 1 }}>
                       <Text style={styles.summaryValue} numberOfLines={1}>
+                        <Text style={{ color: eventTone(e.color).main }}>●</Text>{'  '}
                         {e.name}
                       </Text>
                       <Text style={styles.summarySubLabel}>

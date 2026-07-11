@@ -1,9 +1,11 @@
 import { View, Text, TouchableOpacity, StyleSheet } from 'react-native';
+import { Ionicons } from '@expo/vector-icons';
 import type { Receipt, Status } from '../lib/types';
 import { colors } from '../lib/theme';
 import { formatSignedAmount } from '../lib/format';
 import { useHideAmounts } from '../lib/hideAmounts';
 import { useAliasResolver } from '../lib/useAliasResolver';
+import { useEventResolver, eventTone } from '../lib/eventColors';
 
 interface Props {
   receipt: Receipt;
@@ -34,6 +36,11 @@ const STATUS_COLOR: Record<Status, { bg: string; text: string }> = {
 export default function ReceiptCard({ receipt, subtitle, onPress, variant = 'full' }: Props) {
   const { hidden } = useHideAmounts();
   const resolveAlias = useAliasResolver();
+  const resolveEvent = useEventResolver();
+
+  // Evento asignado: tinta el borde de la card y muestra el globito a tono.
+  const event = resolveEvent(receipt.event_id);
+  const tone = event ? eventTone(event.color) : null;
 
   const rawName = receipt.counterparty_name ?? 'Sin nombre';
   const aliasMatch = resolveAlias(receipt.counterparty_name);
@@ -60,14 +67,21 @@ export default function ReceiptCard({ receipt, subtitle, onPress, variant = 'ful
   if (variant === 'compact') {
     return (
       <TouchableOpacity
-        style={[styles.compactCard, receipt.status === 'ignored' && styles.cardIgnored]}
+        style={[
+          styles.compactCard,
+          tone && { borderColor: tone.border },
+          receipt.status === 'ignored' && styles.cardIgnored,
+        ]}
         onPress={onPress}
         activeOpacity={0.75}
       >
         <View style={styles.compactLeft}>
-          <Text style={styles.compactName} numberOfLines={1}>
-            {displayName}
-          </Text>
+          <View style={styles.compactNameRow}>
+            {tone && <Ionicons name="balloon-outline" size={12} color={tone.main} />}
+            <Text style={styles.compactName} numberOfLines={1}>
+              {displayName}
+            </Text>
+          </View>
           <Text style={styles.compactDate} numberOfLines={1}>
             {dateTimeStr}
           </Text>
@@ -81,7 +95,11 @@ export default function ReceiptCard({ receipt, subtitle, onPress, variant = 'ful
 
   return (
     <TouchableOpacity
-      style={[styles.card, receipt.status === 'ignored' && styles.cardIgnored]}
+      style={[
+        styles.card,
+        tone && { borderColor: tone.border },
+        receipt.status === 'ignored' && styles.cardIgnored,
+      ]}
       onPress={onPress}
       activeOpacity={0.75}
     >
@@ -98,13 +116,23 @@ export default function ReceiptCard({ receipt, subtitle, onPress, variant = 'ful
             </>
           ) : null}
         </View>
-        {receipt.status === 'pending' ? (
-          <View style={[styles.badge, { backgroundColor: statusColors.bg }]}>
-            <Text style={[styles.badgeText, { color: statusColors.text }]}>
-              {STATUS_LABEL[receipt.status]}
-            </Text>
-          </View>
-        ) : null}
+        <View style={styles.badgesRow}>
+          {event && tone ? (
+            <View style={[styles.badge, styles.eventBadge, { backgroundColor: tone.bg }]}>
+              <Ionicons name="balloon-outline" size={10} color={tone.main} />
+              <Text style={[styles.badgeText, { color: tone.main }]} numberOfLines={1}>
+                {event.name}
+              </Text>
+            </View>
+          ) : null}
+          {receipt.status === 'pending' ? (
+            <View style={[styles.badge, { backgroundColor: statusColors.bg }]}>
+              <Text style={[styles.badgeText, { color: statusColors.text }]}>
+                {STATUS_LABEL[receipt.status]}
+              </Text>
+            </View>
+          ) : null}
+        </View>
       </View>
 
       {/* Nombre a la izquierda, monto a la derecha: se escanea la lista de un
@@ -172,6 +200,19 @@ const styles = StyleSheet.create({
     fontSize: 11,
     fontWeight: '600',
   },
+  badgesRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flexShrink: 0,
+    maxWidth: '55%',
+  },
+  eventBadge: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    flexShrink: 1,
+  },
   cardIgnored: {
     opacity: 0.55,
   },
@@ -191,10 +232,16 @@ const styles = StyleSheet.create({
   compactLeft: {
     flex: 1,
   },
+  compactNameRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+  },
   compactName: {
     fontSize: 14,
     fontWeight: '600',
     color: colors.text,
+    flexShrink: 1,
   },
   compactDate: {
     fontSize: 11,

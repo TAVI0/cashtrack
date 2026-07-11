@@ -40,6 +40,7 @@ import {
 import { TextInput } from 'react-native';
 import { formatMoney } from '../../lib/format';
 import { getVersion } from '../../lib/dataVersion';
+import { EVENT_COLORS, eventTone } from '../../lib/eventColors';
 
 export default function DashboardScreen() {
   const router = useRouter();
@@ -59,6 +60,7 @@ export default function DashboardScreen() {
   const [editingEvent, setEditingEvent] = useState<Event | null>(null);
   const [eventName, setEventName] = useState('');
   const [eventDescription, setEventDescription] = useState('');
+  const [eventColor, setEventColor] = useState<string>(EVENT_COLORS[0]);
   const [archivedOpen, setArchivedOpen] = useState(false);
 
   // Sólo refetchea al focus si los comprobantes cambiaron desde la última carga.
@@ -83,6 +85,7 @@ export default function DashboardScreen() {
     setEditingEvent(event);
     setEventName(event?.name ?? '');
     setEventDescription(event?.description ?? '');
+    setEventColor(event?.color ?? EVENT_COLORS[0]);
     setEventFormOpen(true);
   }
 
@@ -91,9 +94,13 @@ export default function DashboardScreen() {
     if (!name) return;
     try {
       if (editingEvent) {
-        await updateEvent(editingEvent.id, { name, description: eventDescription });
+        await updateEvent(editingEvent.id, {
+          name,
+          description: eventDescription,
+          color: eventColor,
+        });
       } else {
-        const e = await createEvent(name, eventDescription);
+        const e = await createEvent(name, eventDescription, eventColor);
         await activateEvent(e.id); // el evento recién creado arranca activo
       }
       setEventFormOpen(false);
@@ -233,22 +240,29 @@ export default function DashboardScreen() {
           )}
         </View>
         <View style={styles.eventChipsRow}>
-          {openEvents.map((e) => (
-            <TouchableOpacity
-              key={e.id}
-              style={[styles.eventChip, !!e.is_active && styles.eventChipActive]}
-              onPress={() => handleToggleActive(e)}
-              onLongPress={() => handleEventLongPress(e)}
-              activeOpacity={0.75}
-            >
-              <Text
-                style={[styles.eventChipText, !!e.is_active && styles.eventChipTextActive]}
-                numberOfLines={1}
+          {openEvents.map((e) => {
+            const tone = eventTone(e.color);
+            return (
+              <TouchableOpacity
+                key={e.id}
+                style={[
+                  styles.eventChip,
+                  !!e.is_active && { backgroundColor: tone.bg, borderColor: tone.main },
+                ]}
+                onPress={() => handleToggleActive(e)}
+                onLongPress={() => handleEventLongPress(e)}
+                activeOpacity={0.75}
               >
-                {e.is_active ? '● ' : ''}{e.name}
-              </Text>
-            </TouchableOpacity>
-          ))}
+                <Text
+                  style={[styles.eventChipText, !!e.is_active && { color: tone.main }]}
+                  numberOfLines={1}
+                >
+                  <Text style={{ color: tone.main }}>● </Text>
+                  {e.name}
+                </Text>
+              </TouchableOpacity>
+            );
+          })}
           <TouchableOpacity
             style={styles.eventAdd}
             onPress={() => openEventForm(null)}
@@ -370,6 +384,20 @@ export default function DashboardScreen() {
               numberOfLines={2}
               textAlignVertical="top"
             />
+            <View style={styles.colorRow}>
+              {EVENT_COLORS.map((c) => (
+                <TouchableOpacity
+                  key={c}
+                  style={[
+                    styles.colorSwatch,
+                    { backgroundColor: c },
+                    eventColor === c && styles.colorSwatchActive,
+                  ]}
+                  onPress={() => setEventColor(c)}
+                  activeOpacity={0.8}
+                />
+              ))}
+            </View>
             <TouchableOpacity
               style={[styles.sheetBtn, !eventName.trim() && { opacity: 0.5 }]}
               onPress={handleSaveEvent}
@@ -591,17 +619,27 @@ const styles = StyleSheet.create({
     borderColor: colors.border,
     maxWidth: 200,
   },
-  eventChipActive: {
-    backgroundColor: 'rgba(79,142,247,0.15)',
-    borderColor: colors.accent,
-  },
   eventChipText: {
     fontSize: 13,
     fontWeight: '600',
     color: colors.textMuted,
   },
-  eventChipTextActive: {
-    color: colors.accent,
+  colorRow: {
+    flexDirection: 'row',
+    flexWrap: 'wrap',
+    gap: 10,
+    paddingVertical: 4,
+    justifyContent: 'center',
+  },
+  colorSwatch: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 2,
+    borderColor: 'transparent',
+  },
+  colorSwatchActive: {
+    borderColor: colors.text,
   },
   eventAdd: {
     flexDirection: 'row',

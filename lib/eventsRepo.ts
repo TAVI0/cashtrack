@@ -22,13 +22,19 @@ export interface Event {
   name: string;
   /** Breve, opcional — se muestra en el menú de long-press del chip. */
   description: string | null;
+  /** Hex de la paleta de lib/eventColors.ts. NULL = tono accent por defecto. */
+  color: string | null;
   status: 'open' | 'closed';
   is_active: 0 | 1;
   created_at: string;
   closed_at: string | null;
 }
 
-export async function createEvent(name: string, description?: string): Promise<Event> {
+export async function createEvent(
+  name: string,
+  description?: string,
+  color?: string,
+): Promise<Event> {
   const trimmed = name.trim();
   if (!trimmed) throw new Error('El evento necesita un nombre.');
   const db = await getDb();
@@ -36,24 +42,25 @@ export async function createEvent(name: string, description?: string): Promise<E
     id: uuidv4(),
     name: trimmed,
     description: description?.trim() || null,
+    color: color ?? null,
     status: 'open',
     is_active: 0,
     created_at: new Date().toISOString(),
     closed_at: null,
   };
   await db.runAsync(
-    `INSERT INTO events (id, name, description, status, is_active, created_at, closed_at)
-     VALUES (?, ?, ?, 'open', 0, ?, NULL)`,
-    [event.id, event.name, event.description, event.created_at],
+    `INSERT INTO events (id, name, description, color, status, is_active, created_at, closed_at)
+     VALUES (?, ?, ?, ?, 'open', 0, ?, NULL)`,
+    [event.id, event.name, event.description, event.color, event.created_at],
   );
   bumpVersion('receipts');
   return event;
 }
 
-/** Edita nombre y/o descripción del evento. */
+/** Edita nombre, descripción y/o color del evento. */
 export async function updateEvent(
   id: string,
-  patch: { name?: string; description?: string | null },
+  patch: { name?: string; description?: string | null; color?: string | null },
 ): Promise<void> {
   const db = await getDb();
   const sets: string[] = [];
@@ -67,6 +74,10 @@ export async function updateEvent(
   if (patch.description !== undefined) {
     sets.push('description = ?');
     params.push(patch.description?.trim() || null);
+  }
+  if (patch.color !== undefined) {
+    sets.push('color = ?');
+    params.push(patch.color);
   }
   if (sets.length === 0) return;
   params.push(id);

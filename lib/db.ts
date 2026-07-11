@@ -114,6 +114,7 @@ const MIGRATIONS: Migration[] = [
   { version: 12, up: migrateV12 },
   { version: 13, up: migrateV13 },
   { version: 14, up: migrateV14 },
+  { version: 15, up: migrateV15 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -578,4 +579,12 @@ async function migrateV14(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_output_tokens INTEGER;`);
   await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_cost_usd REAL;`);
   await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_image_width INTEGER;`);
+}
+
+/**
+ * Color del evento (hex de la paleta de lib/eventColors.ts). NULL = tono
+ * accent por defecto. Aditiva.
+ */
+async function migrateV15(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`ALTER TABLE events ADD COLUMN color TEXT;`);
 }

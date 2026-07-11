@@ -40,10 +40,10 @@ usuario; sin sesión válida no hay extracción.
 
    Y borrar `EXPO_PUBLIC_ANTHROPIC_API_KEY`.
 
-7. Reiniciar `npx expo start` para levantar los env nuevos. Con esas dos
-   variables presentes la app pide login y rutea las extracciones por el proxy;
-   sin ellas sigue funcionando en modo legacy (key en el cliente) para no
-   romper nada durante la transición.
+7. Reiniciar `npx expo start` para levantar los env nuevos. La app requiere
+   estas variables: el camino legacy (key de Anthropic en el cliente) fue
+   ELIMINADO el 10/7/2026 tras verificar el proxy en producción — sin backend
+   configurado no hay extracción por IA (las cargas manuales siguen andando).
 
 ## Notas
 

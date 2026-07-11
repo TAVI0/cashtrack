@@ -142,4 +142,12 @@ export interface Receipt {
   extra_data: Record<string, unknown>;
   /** Evento al que pertenece la transacción (tabla events), o null. */
   event_id: string | null;
+  /** Tracking de la extracción con IA (null en cargas manuales / pre-v14). */
+  ai_model: string | null;
+  ai_input_tokens: number | null;
+  ai_output_tokens: number | null;
+  /** Costo snapshot en USD al momento de la llamada. */
+  ai_cost_usd: number | null;
+  /** Ancho (px) al que se redimensionó la imagen enviada. */
+  ai_image_width: number | null;
 }

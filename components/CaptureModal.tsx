@@ -25,6 +25,8 @@ import { insertReceipt, findRecentDuplicate, findReceiptByImageHash } from '../l
 import { hashImageBase64 } from '../lib/imageHash';
 import { formatMoney } from '../lib/format';
 import { getActiveEvent, type Event } from '../lib/eventsRepo';
+import { getSendWidth, DEFAULT_SEND_WIDTH, type SendWidth } from '../lib/captureSettings';
+import { computeAiCostUsd } from '../lib/aiCost';
 import { Ionicons } from '@expo/vector-icons';
 import { schedulePendingReminderIfNeeded } from '../lib/notifications';
 import TagPicker from './TagPicker';
@@ -69,6 +71,10 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   const [activeEvent, setActiveEvent] = useState<Event | null>(null);
   const [includeInEvent, setIncludeInEvent] = useState(true);
 
+  // Ancho de envío configurado en Ajustes → Captura (se persiste por
+  // comprobante en ai_image_width para saber cómo viajó cada imagen).
+  const [sendWidth, setSendWidth] = useState<SendWidth>(DEFAULT_SEND_WIDTH);
+
   // Cuando cambian las URIs (modal recién abierto), reseteamos estado.
   useEffect(() => {
     if (uris.length > 0) {
@@ -80,6 +86,9 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       getActiveEvent()
         .then(setActiveEvent)
         .catch(() => setActiveEvent(null));
+      getSendWidth()
+        .then(setSendWidth)
+        .catch(() => setSendWidth(DEFAULT_SEND_WIDTH));
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [pickedUris]);
@@ -111,7 +120,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     try {
       const manipulated = await ImageManipulator.manipulateAsync(
         uri,
-        [{ resize: { width: 1024 } }],
+        [{ resize: { width: sendWidth } }],
         { compress: 0.7, format: ImageManipulator.SaveFormat.JPEG, base64: true },
       );
       const imageBase64 = manipulated.base64!;
@@ -139,7 +148,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         if (!shouldContinue) return { uri, ok: false, error: 'duplicado_exacto_saltado' };
       }
 
-      const extracted = await extractReceipt({ imageBase64, mediaType: 'image/jpeg' });
+      const { receipt: extracted, ai } = await extractReceipt({ imageBase64, mediaType: 'image/jpeg' });
 
       const duplicate = await findRecentDuplicate({
         amount: extracted.amount,
@@ -171,6 +180,11 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         description: note.trim() || undefined,
         tags,
         eventId: includeInEvent && activeEvent ? activeEvent.id : undefined,
+        aiModel: ai.model,
+        aiInputTokens: ai.inputTokens,
+        aiOutputTokens: ai.outputTokens,
+        aiCostUsd: computeAiCostUsd(ai.model, ai.inputTokens, ai.outputTokens),
+        aiImageWidth: sendWidth,
       });
       return { uri, ok: true, id, status };
     } catch (err) {

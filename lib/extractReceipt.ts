@@ -307,23 +307,35 @@ export function parseExtractionResponse(text: string): ExtractedReceipt {
 // Public API
 // ---------------------------------------------------------------------------
 
+/** Metadatos de la llamada a la IA, para el tracking de costos. */
+export interface ExtractionAiMeta {
+  model: string | null;
+  inputTokens: number | null;
+  outputTokens: number | null;
+}
+
 /**
- * Sends the receipt image to Claude and returns a parsed `ExtractedReceipt`.
- *
- * The caller is responsible for providing the API key via
- * `EXPO_PUBLIC_ANTHROPIC_API_KEY` in the environment.
+ * Sends the receipt image to Claude (via the server proxy) and returns the
+ * parsed `ExtractedReceipt` plus the AI usage metadata (model + tokens).
  */
 export async function extractReceipt(args: {
   imageBase64: string;
   mediaType: 'image/jpeg' | 'image/png' | 'image/gif' | 'image/webp';
-}): Promise<ExtractedReceipt> {
-  const raw = await callClaudeVision({
+}): Promise<{ receipt: ExtractedReceipt; ai: ExtractionAiMeta }> {
+  const result = await callClaudeVision({
     imageBase64: args.imageBase64,
     mediaType: args.mediaType,
     prompt: buildExtractionPrompt(),
   });
-  const parsed = parseExtractionResponse(raw);
+  const parsed = parseExtractionResponse(result.text);
   // Red de seguridad: corregí años futuros (año mal leído) al año de carga.
   parsed.receipt_date = normalizeReceiptDate(parsed.receipt_date);
-  return parsed;
+  return {
+    receipt: parsed,
+    ai: {
+      model: result.model,
+      inputTokens: result.usage?.input_tokens ?? null,
+      outputTokens: result.usage?.output_tokens ?? null,
+    },
+  };
 }

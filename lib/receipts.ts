@@ -54,6 +54,12 @@ export async function insertReceipt(
     tags?: string[];
     /** Evento activo al momento de la captura (checkbox marcado). */
     eventId?: string;
+    /** Tracking de la extracción (modelo, tokens, costo, ancho de envío). */
+    aiModel?: string | null;
+    aiInputTokens?: number | null;
+    aiOutputTokens?: number | null;
+    aiCostUsd?: number | null;
+    aiImageWidth?: number | null;
   } = {},
 ): Promise<{ id: string; status: 'pending' | 'confirmed' | 'ignored'; needsReview: 0 | 1 }> {
   const db = await getDb();
@@ -112,7 +118,8 @@ export async function insertReceipt(
         payment_method, payment_type, document_type,
         category, subcategory, tags, description,
         status, ai_confidence, ai_raw_response, needs_review,
-        image_uri, image_hash, extra_data, event_id
+        image_uri, image_hash, extra_data, event_id,
+        ai_model, ai_input_tokens, ai_output_tokens, ai_cost_usd, ai_image_width
       ) VALUES (
         ?, ?, ?,
         ?, ?,
@@ -125,7 +132,8 @@ export async function insertReceipt(
         ?, ?, ?,
         ?, ?, ?, ?,
         ?, ?, ?, ?,
-        ?, ?, ?, ?
+        ?, ?, ?, ?,
+        ?, ?, ?, ?, ?
       )`,
       [
         id, now, now,
@@ -142,6 +150,8 @@ export async function insertReceipt(
         opts.imageUri ?? null, opts.imageHash ?? null,
         serializeExtraData(extracted.extra_data ?? {}),
         opts.eventId ?? null,
+        opts.aiModel ?? null, opts.aiInputTokens ?? null, opts.aiOutputTokens ?? null,
+        opts.aiCostUsd ?? null, opts.aiImageWidth ?? null,
       ],
     );
 

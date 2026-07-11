@@ -110,9 +110,24 @@ export default function DashboardScreen() {
     await loadData();
   }
 
-  // Long-press: muestra la descripción del evento + las acciones.
+  /** ISO → DD-MM-YYYY local para las fechas de eventos. */
+  function fmtEventDate(iso: string | null): string {
+    if (!iso) return '—';
+    const d = new Date(iso);
+    if (isNaN(d.getTime())) return iso.slice(0, 10);
+    const pad = (n: number) => String(n).padStart(2, '0');
+    return `${pad(d.getDate())}-${pad(d.getMonth() + 1)}-${d.getFullYear()}`;
+  }
+
+  // Long-press: descripción + fechas del evento + acciones.
   function handleEventLongPress(e: Event) {
-    Alert.alert(e.name, e.description || 'Sin descripción.', [
+    const lines = [
+      e.description || 'Sin descripción.',
+      '',
+      `Creado: ${fmtEventDate(e.created_at)}`,
+      ...(e.closed_at ? [`Cerrado: ${fmtEventDate(e.closed_at)}`] : []),
+    ];
+    Alert.alert(e.name, lines.join('\n'), [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Editar', onPress: () => openEventForm(e) },
       {
@@ -384,7 +399,12 @@ export default function DashboardScreen() {
             <Text style={styles.sheetTitle}>Eventos archivados</Text>
             {closedEvents.map((e) => (
               <View key={e.id} style={styles.archivedRow}>
-                <Text style={styles.archivedName} numberOfLines={1}>{e.name}</Text>
+                <View style={{ flex: 1 }}>
+                  <Text style={styles.archivedName} numberOfLines={1}>{e.name}</Text>
+                  <Text style={styles.archivedDates}>
+                    {fmtEventDate(e.created_at)} → {fmtEventDate(e.closed_at)}
+                  </Text>
+                </View>
                 <TouchableOpacity
                   onPress={async () => {
                     await reopenEvent(e.id);
@@ -634,10 +654,14 @@ const styles = StyleSheet.create({
     borderBottomColor: colors.border,
   },
   archivedName: {
-    flex: 1,
     fontSize: 14,
     fontWeight: '600',
     color: colors.text,
+  },
+  archivedDates: {
+    fontSize: 11,
+    color: colors.textMuted,
+    marginTop: 1,
   },
   clearBtn: {
     marginTop: 40,

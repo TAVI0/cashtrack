@@ -40,6 +40,13 @@ import {
 import { scheduleRecurringReminders } from '../../lib/notifications';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
 import {
+  getSendWidth,
+  setSendWidth,
+  SEND_WIDTH_OPTIONS,
+  DEFAULT_SEND_WIDTH,
+  type SendWidth,
+} from '../../lib/captureSettings';
+import {
   listLookups,
   createLookup,
   updateLookup,
@@ -829,6 +836,66 @@ function RecurringModal({
   );
 }
 
+/**
+ * Sección Captura: resolución a la que se manda la imagen a la IA.
+ * 768px ahorra ~45% de tokens; 1024px es más seguro para fotos de papel o
+ * dígitos chicos (CUIT/CBU). El ancho usado queda guardado en cada
+ * comprobante (visible en Detalle → Procesamiento IA).
+ */
+function CaptureSection() {
+  const [width, setWidth] = useState<SendWidth>(DEFAULT_SEND_WIDTH);
+
+  useFocusEffect(
+    useCallback(() => {
+      getSendWidth().then(setWidth).catch(() => null);
+    }, []),
+  );
+
+  async function handleSelect(w: SendWidth) {
+    setWidth(w);
+    await setSendWidth(w).catch(() => null);
+  }
+
+  return (
+    <CollapsibleSection title="Captura">
+      <Text style={{ fontSize: 13, color: colors.textMuted, paddingVertical: 8, lineHeight: 18 }}>
+        Resolución de la imagen que se envía a la IA. 768px gasta ~45% menos
+        tokens; 1024px lee mejor dígitos chicos (CUIT/CBU) y fotos de papel.
+      </Text>
+      <View style={{ flexDirection: 'row', gap: 8, paddingBottom: 8 }}>
+        {SEND_WIDTH_OPTIONS.map((w) => {
+          const active = width === w;
+          return (
+            <TouchableOpacity
+              key={w}
+              onPress={() => handleSelect(w)}
+              activeOpacity={0.75}
+              style={{
+                paddingHorizontal: 16,
+                paddingVertical: 8,
+                borderRadius: 999,
+                backgroundColor: active ? colors.accent : colors.bgInput,
+                borderWidth: 1,
+                borderColor: active ? colors.accent : colors.border,
+              }}
+            >
+              <Text
+                style={{
+                  fontSize: 13,
+                  fontWeight: '600',
+                  color: active ? colors.accentText : colors.textMuted,
+                }}
+              >
+                {w}px{w === 768 ? ' · económico' : ' · preciso'}
+              </Text>
+            </TouchableOpacity>
+          );
+        })}
+      </View>
+    </CollapsibleSection>
+  );
+}
+
 /** Sección Cuenta: visible sólo con Supabase configurado (fase 1). */
 function AccountSection() {
   const [email, setEmail] = useState<string | null>(null);
@@ -894,6 +961,7 @@ export default function SettingsScreen() {
         <RecurringSection />
         <LookupSection kind="payment_method" title="Métodos de pago" />
         <LookupSection kind="document_type" title="Tipos de documento" />
+        <CaptureSection />
         <DataSection />
         <AccountSection />
       </ScrollView>

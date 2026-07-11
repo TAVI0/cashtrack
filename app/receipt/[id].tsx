@@ -989,8 +989,9 @@ export default function ReceiptDetailScreen() {
           </>
         ) : (
           <>
-        {/* ---- Modo edición ---- */}
-        <Text style={styles.label}>Tipo de operación</Text>
+        {/* ---- Modo edición: misma card redondeada del lenguaje nuevo ---- */}
+        <View style={styles.formCard}>
+        <Text style={[styles.label, { marginTop: 0 }]}>Tipo de operación</Text>
         <TypeToggle value={paymentType} onChange={setPaymentType} />
 
         <Text style={styles.label}>Fecha del comprobante</Text>
@@ -1092,6 +1093,7 @@ export default function ReceiptDetailScreen() {
           numberOfLines={3}
           textAlignVertical="top"
         />
+        </View>
           </>
         )}
 
@@ -1142,6 +1144,39 @@ export default function ReceiptDetailScreen() {
             </View>
           );
         })()}
+
+        {/* Procesamiento IA: modelo, tokens, costo y cómo viajó la imagen.
+            Sección propia (no va en "Más datos"). Sólo si hubo extracción. */}
+        {(receipt.ai_model || receipt.ai_input_tokens != null) && (
+          <View style={{ marginTop: 12 }}>
+            <CollapsibleSection title="Procesamiento IA">
+              {([
+                ['Modelo', receipt.ai_model],
+                [
+                  'Tokens',
+                  receipt.ai_input_tokens != null && receipt.ai_output_tokens != null
+                    ? `${receipt.ai_input_tokens.toLocaleString('es-AR')} entrada · ${receipt.ai_output_tokens.toLocaleString('es-AR')} salida`
+                    : null,
+                ],
+                [
+                  'Costo estimado',
+                  receipt.ai_cost_usd != null ? `US$ ${receipt.ai_cost_usd.toFixed(4)}` : null,
+                ],
+                [
+                  'Imagen enviada',
+                  receipt.ai_image_width != null ? `redimensionada a ${receipt.ai_image_width}px de ancho` : null,
+                ],
+              ] as Array<[string, string | null]>)
+                .filter(([, v]) => v != null)
+                .map(([k, v]) => (
+                  <View key={k} style={styles.extraRow}>
+                    <Text style={styles.extraKey}>{k}</Text>
+                    <Text style={styles.extraValue} selectable>{v}</Text>
+                  </View>
+                ))}
+            </CollapsibleSection>
+          </View>
+        )}
 
         {/* Actions */}
         <View style={styles.actions}>
@@ -1573,12 +1608,22 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'center',
   },
-  label: {
-    fontSize: 13,
-    fontWeight: '600',
-    color: colors.textMuted,
+  formCard: {
+    backgroundColor: colors.bgElevated,
+    borderWidth: 1,
+    borderColor: colors.border,
+    borderRadius: 22,
+    padding: 16,
     marginBottom: 4,
-    marginTop: 12,
+  },
+  label: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: colors.textMuted,
+    textTransform: 'uppercase',
+    letterSpacing: 0.6,
+    marginBottom: 6,
+    marginTop: 16,
   },
   input: {
     borderWidth: 1,

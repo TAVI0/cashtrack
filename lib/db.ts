@@ -113,6 +113,7 @@ const MIGRATIONS: Migration[] = [
   { version: 11, up: migrateV11 },
   { version: 12, up: migrateV12 },
   { version: 13, up: migrateV13 },
+  { version: 14, up: migrateV14 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -565,4 +566,16 @@ async function migrateV12(db: SQLiteDatabase): Promise<void> {
 /** Descripción breve del evento (se muestra en el menú de long-press). Aditiva. */
 async function migrateV13(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`ALTER TABLE events ADD COLUMN description TEXT;`);
+}
+
+/**
+ * Tracking de costos de IA por comprobante: modelo, tokens, costo snapshot en
+ * USD y ancho al que se envió la imagen. Aditiva.
+ */
+async function migrateV14(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_model TEXT;`);
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_input_tokens INTEGER;`);
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_output_tokens INTEGER;`);
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_cost_usd REAL;`);
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN ai_image_width INTEGER;`);
 }

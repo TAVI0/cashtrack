@@ -137,8 +137,10 @@ describe('extractReceipt', () => {
     jest.clearAllMocks();
   });
 
+  const asVisionResult = (text: string) => ({ text, usage: null, model: null });
+
   it('passes a date-anchored prompt and correct mediaType to callClaudeVision', async () => {
-    mockCallClaudeVision.mockResolvedValueOnce(VALID_FIXTURE);
+    mockCallClaudeVision.mockResolvedValueOnce(asVisionResult(VALID_FIXTURE));
 
     await extractReceipt({ imageBase64: 'base64data', mediaType: 'image/jpeg' });
 
@@ -153,17 +155,34 @@ describe('extractReceipt', () => {
     expect(callArgs.imageBase64).toBe('base64data');
   });
 
-  it('returns a parsed ExtractedReceipt on success', async () => {
-    mockCallClaudeVision.mockResolvedValueOnce(VALID_FIXTURE);
+  it('returns the parsed receipt plus the AI usage metadata', async () => {
+    mockCallClaudeVision.mockResolvedValueOnce({
+      text: VALID_FIXTURE,
+      usage: { input_tokens: 3200, output_tokens: 410 },
+      model: 'claude-haiku-4-5',
+    });
 
     const result = await extractReceipt({ imageBase64: 'b64', mediaType: 'image/png' });
 
-    expect(result.confidence).toBe(0.9);
-    expect(result.needs_review).toBe(false);
+    expect(result.receipt.confidence).toBe(0.9);
+    expect(result.receipt.needs_review).toBe(false);
+    expect(result.ai).toEqual({
+      model: 'claude-haiku-4-5',
+      inputTokens: 3200,
+      outputTokens: 410,
+    });
+  });
+
+  it('reports null usage when the proxy does not include it', async () => {
+    mockCallClaudeVision.mockResolvedValueOnce(asVisionResult(VALID_FIXTURE));
+
+    const result = await extractReceipt({ imageBase64: 'b64', mediaType: 'image/png' });
+
+    expect(result.ai).toEqual({ model: null, inputTokens: null, outputTokens: null });
   });
 
   it('propagates ExtractError when Claude returns malformed JSON', async () => {
-    mockCallClaudeVision.mockResolvedValueOnce('not json at all');
+    mockCallClaudeVision.mockResolvedValueOnce(asVisionResult('not json at all'));
 
     await expect(
       extractReceipt({ imageBase64: 'b64', mediaType: 'image/jpeg' }),

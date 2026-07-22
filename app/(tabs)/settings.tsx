@@ -39,6 +39,7 @@ import {
 } from '../../lib/recurringRepo';
 import { scheduleRecurringReminders } from '../../lib/notifications';
 import { supabase, isSupabaseConfigured } from '../../lib/supabase';
+import { runSync, getLastSyncedAt } from '../../lib/sync';
 import {
   getSendWidth,
   setSendWidth,
@@ -899,6 +900,12 @@ function CaptureSection() {
 /** Sección Cuenta: visible sólo con Supabase configurado (fase 1). */
 function AccountSection() {
   const [email, setEmail] = useState<string | null>(null);
+  const [lastSynced, setLastSynced] = useState<string | null>(null);
+  const [syncing, setSyncing] = useState(false);
+
+  const refreshLastSynced = useCallback(() => {
+    getLastSyncedAt().then(setLastSynced).catch(() => setLastSynced(null));
+  }, []);
 
   useFocusEffect(
     useCallback(() => {
@@ -906,7 +913,8 @@ function AccountSection() {
       supabase.auth.getUser().then(({ data }) => {
         setEmail(data.user?.email ?? null);
       });
-    }, []),
+      refreshLastSynced();
+    }, [refreshLastSynced]),
   );
 
   if (!isSupabaseConfigured) return null;
@@ -924,6 +932,18 @@ function AccountSection() {
     ]);
   }
 
+  async function handleSyncNow() {
+    setSyncing(true);
+    try {
+      await runSync();
+    } catch (err) {
+      alert('Error al sincronizar', (err as Error).message);
+    } finally {
+      setSyncing(false);
+      refreshLastSynced();
+    }
+  }
+
   return (
     <CollapsibleSection title="Cuenta">
       {email && (
@@ -931,6 +951,24 @@ function AccountSection() {
           Sesión iniciada como {email}
         </Text>
       )}
+
+      <TouchableOpacity
+        onPress={handleSyncNow}
+        activeOpacity={0.7}
+        disabled={syncing}
+        style={{ paddingVertical: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}
+      >
+        {syncing && <ActivityIndicator size="small" color={colors.accent} />}
+        <Text style={{ fontSize: 14, fontWeight: '600', color: colors.accent }}>
+          {syncing ? 'Sincronizando…' : 'Sincronizar ahora'}
+        </Text>
+      </TouchableOpacity>
+      <Text style={{ fontSize: 12, color: colors.textMuted, paddingBottom: 6 }}>
+        {lastSynced
+          ? `Última sync: ${new Date(lastSynced).toLocaleString('es-AR')}`
+          : 'Todavía no se sincronizó en este dispositivo'}
+      </Text>
+
       <TouchableOpacity
         onPress={handleSignOut}
         activeOpacity={0.7}

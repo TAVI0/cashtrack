@@ -38,6 +38,7 @@ export async function createEvent(
   const trimmed = name.trim();
   if (!trimmed) throw new Error('El evento necesita un nombre.');
   const db = await getDb();
+  const now = new Date().toISOString();
   const event: Event = {
     id: uuidv4(),
     name: trimmed,
@@ -45,13 +46,13 @@ export async function createEvent(
     color: color ?? null,
     status: 'open',
     is_active: 0,
-    created_at: new Date().toISOString(),
+    created_at: now,
     closed_at: null,
   };
   await db.runAsync(
-    `INSERT INTO events (id, name, description, color, status, is_active, created_at, closed_at)
-     VALUES (?, ?, ?, ?, 'open', 0, ?, NULL)`,
-    [event.id, event.name, event.description, event.color, event.created_at],
+    `INSERT INTO events (id, name, description, color, status, is_active, created_at, closed_at, updated_at)
+     VALUES (?, ?, ?, ?, 'open', 0, ?, NULL, ?)`,
+    [event.id, event.name, event.description, event.color, event.created_at, now],
   );
   bumpVersion('receipts');
   return event;
@@ -80,6 +81,8 @@ export async function updateEvent(
     params.push(patch.color);
   }
   if (sets.length === 0) return;
+  sets.push('updated_at = ?');
+  params.push(new Date().toISOString());
   params.push(id);
   await db.runAsync(`UPDATE events SET ${sets.join(', ')} WHERE id = ?`, params);
   bumpVersion('receipts');
@@ -110,11 +113,12 @@ export async function getActiveEvent(): Promise<Event | null> {
 /** Activa un evento abierto y desactiva cualquier otro (invariante: uno solo). */
 export async function activateEvent(id: string): Promise<void> {
   const db = await getDb();
+  const now = new Date().toISOString();
   await db.withTransactionAsync(async () => {
-    await db.runAsync(`UPDATE events SET is_active = 0 WHERE is_active = 1`);
+    await db.runAsync(`UPDATE events SET is_active = 0, updated_at = ? WHERE is_active = 1`, [now]);
     await db.runAsync(
-      `UPDATE events SET is_active = 1 WHERE id = ? AND status = 'open'`,
-      [id],
+      `UPDATE events SET is_active = 1, updated_at = ? WHERE id = ? AND status = 'open'`,
+      [now, id],
     );
   });
   bumpVersion('receipts');
@@ -122,16 +126,17 @@ export async function activateEvent(id: string): Promise<void> {
 
 export async function deactivateEvent(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`UPDATE events SET is_active = 0 WHERE id = ?`, [id]);
+  await db.runAsync(`UPDATE events SET is_active = 0, updated_at = ? WHERE id = ?`, [new Date().toISOString(), id]);
   bumpVersion('receipts');
 }
 
 /** Cierra (archiva) el evento. Deja de estar activo; sus comprobantes lo conservan. */
 export async function closeEvent(id: string): Promise<void> {
   const db = await getDb();
+  const now = new Date().toISOString();
   await db.runAsync(
-    `UPDATE events SET status = 'closed', is_active = 0, closed_at = ? WHERE id = ?`,
-    [new Date().toISOString(), id],
+    `UPDATE events SET status = 'closed', is_active = 0, closed_at = ?, updated_at = ? WHERE id = ?`,
+    [now, now, id],
   );
   bumpVersion('receipts');
 }
@@ -139,8 +144,8 @@ export async function closeEvent(id: string): Promise<void> {
 export async function reopenEvent(id: string): Promise<void> {
   const db = await getDb();
   await db.runAsync(
-    `UPDATE events SET status = 'open', closed_at = NULL WHERE id = ?`,
-    [id],
+    `UPDATE events SET status = 'open', closed_at = NULL, updated_at = ? WHERE id = ?`,
+    [new Date().toISOString(), id],
   );
   bumpVersion('receipts');
 }

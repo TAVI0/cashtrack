@@ -31,7 +31,7 @@ export function normalizeName(name: string): string {
 export async function listAliases(): Promise<AliasWithNames[]> {
   const db = await getDb();
   const aliases = await db.getAllAsync<{ id: string; alias: string; created_at: string; tags: string | null }>(
-    `SELECT * FROM aliases ORDER BY alias COLLATE NOCASE ASC`,
+    `SELECT * FROM aliases WHERE deleted_at IS NULL ORDER BY alias COLLATE NOCASE ASC`,
     [],
   );
   const result: AliasWithNames[] = [];
@@ -50,8 +50,8 @@ export async function createAlias(alias: string): Promise<Alias> {
   const id = uuidv4();
   const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO aliases (id, alias, created_at, tags) VALUES (?, ?, ?, ?)`,
-    [id, alias.trim(), now, serializeTags([])],
+    `INSERT INTO aliases (id, alias, created_at, tags, updated_at) VALUES (?, ?, ?, ?, ?)`,
+    [id, alias.trim(), now, serializeTags([]), now],
   );
   bumpVersion('catalog');
   return { id, alias: alias.trim(), created_at: now, tags: [] };
@@ -59,21 +59,23 @@ export async function createAlias(alias: string): Promise<Alias> {
 
 export async function renameAlias(id: string, newAlias: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`UPDATE aliases SET alias = ? WHERE id = ?`, [newAlias.trim(), id]);
+  await db.runAsync(`UPDATE aliases SET alias = ?, updated_at = ? WHERE id = ?`, [newAlias.trim(), new Date().toISOString(), id]);
   bumpVersion('catalog');
 }
 
 /** Reemplaza el set completo de tags asociadas a un alias (no es un merge). */
 export async function setAliasTags(id: string, tags: string[]): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`UPDATE aliases SET tags = ? WHERE id = ?`, [serializeTags(tags), id]);
+  await db.runAsync(`UPDATE aliases SET tags = ?, updated_at = ? WHERE id = ?`, [serializeTags(tags), new Date().toISOString(), id]);
   bumpVersion('catalog');
 }
 
+/** Borra (soft-delete) un alias — se propaga por sync como tombstone. */
 export async function deleteAlias(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`DELETE FROM aliases WHERE id = ?`, [id]);
-  // alias_names cascade via FK
+  const now = new Date().toISOString();
+  await db.runAsync(`UPDATE aliases SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
+  await db.runAsync(`DELETE FROM alias_names WHERE alias_id = ?`, [id]);
   bumpVersion('catalog');
 }
 

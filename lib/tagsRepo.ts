@@ -20,7 +20,7 @@ export interface Tag {
 export async function listTags(): Promise<Tag[]> {
   const db = await getDb();
   return db.getAllAsync<Tag>(
-    `SELECT * FROM tags ORDER BY sort_order ASC, name ASC`,
+    `SELECT * FROM tags WHERE deleted_at IS NULL ORDER BY sort_order ASC, name ASC`,
     [],
   );
 }
@@ -29,7 +29,7 @@ export async function listTags(): Promise<Tag[]> {
 export async function findTagByName(name: string): Promise<Tag | null> {
   const db = await getDb();
   return db.getFirstAsync<Tag>(
-    `SELECT * FROM tags WHERE LOWER(name) = LOWER(?) LIMIT 1`,
+    `SELECT * FROM tags WHERE LOWER(name) = LOWER(?) AND deleted_at IS NULL LIMIT 1`,
     [name],
   ) ?? null;
 }
@@ -38,9 +38,10 @@ export async function findTagByName(name: string): Promise<Tag | null> {
 export async function createTag(args: { name: string; color?: string }): Promise<Tag> {
   const db = await getDb();
   const id = uuidv4();
+  const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO tags (id, name, color, is_default, sort_order) VALUES (?, ?, ?, 0, 100)`,
-    [id, args.name.trim(), args.color ?? null],
+    `INSERT INTO tags (id, name, color, is_default, sort_order, updated_at) VALUES (?, ?, ?, 0, 100, ?)`,
+    [id, args.name.trim(), args.color ?? null, now],
   );
   const created = await findTagByName(args.name.trim());
   if (!created) throw new Error('createTag: insert succeeded but row not found');
@@ -70,14 +71,15 @@ export async function updateTag(
   if (keys.length === 0) return;
   const sets = keys.map((k) => `${k} = ?`).join(', ');
   const values = keys.map((k) => patch[k] ?? null) as (string | number | null)[];
-  values.push(id);
-  await db.runAsync(`UPDATE tags SET ${sets} WHERE id = ?`, values);
+  values.push(new Date().toISOString(), id);
+  await db.runAsync(`UPDATE tags SET ${sets}, updated_at = ? WHERE id = ?`, values);
   bumpVersion('catalog');
 }
 
-/** Deletes a tag by id. */
+/** Borra (soft-delete) un tag por id — se propaga por sync como tombstone. */
 export async function deleteTag(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`DELETE FROM tags WHERE id = ?`, [id]);
+  const now = new Date().toISOString();
+  await db.runAsync(`UPDATE tags SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
   bumpVersion('catalog');
 }

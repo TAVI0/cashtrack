@@ -6,6 +6,7 @@
 import 'react-native-get-random-values';
 import { v4 as uuidv4 } from 'uuid';
 import { getDb } from './db';
+import { bumpVersion } from './dataVersion';
 
 export interface LookupValue {
   id: string;
@@ -19,7 +20,7 @@ export interface LookupValue {
 export async function listLookups(kind: string): Promise<LookupValue[]> {
   const db = await getDb();
   return db.getAllAsync<LookupValue>(
-    `SELECT * FROM lookup_values WHERE kind = ? ORDER BY sort_order ASC, label ASC`,
+    `SELECT * FROM lookup_values WHERE kind = ? AND deleted_at IS NULL ORDER BY sort_order ASC, label ASC`,
     [kind],
   );
 }
@@ -31,11 +32,13 @@ export async function createLookup(
 ): Promise<void> {
   const db = await getDb();
   const id = uuidv4();
+  const now = new Date().toISOString();
   await db.runAsync(
-    `INSERT INTO lookup_values (id, kind, value, label, is_default, sort_order)
-     VALUES (?, ?, ?, ?, 0, 100)`,
-    [id, kind, value, label],
+    `INSERT INTO lookup_values (id, kind, value, label, is_default, sort_order, updated_at)
+     VALUES (?, ?, ?, ?, 0, 100, ?)`,
+    [id, kind, value, label, now],
   );
+  bumpVersion('catalog');
 }
 
 export async function updateLookup(
@@ -47,11 +50,15 @@ export async function updateLookup(
   if (cols.length === 0) return;
   const sets = cols.map((c) => `${c} = ?`).join(', ');
   const values: (string | number)[] = cols.map((c) => patch[c] as string | number);
-  values.push(id);
-  await db.runAsync(`UPDATE lookup_values SET ${sets} WHERE id = ?`, values);
+  values.push(new Date().toISOString(), id);
+  await db.runAsync(`UPDATE lookup_values SET ${sets}, updated_at = ? WHERE id = ?`, values);
+  bumpVersion('catalog');
 }
 
+/** Borra (soft-delete) un lookup value — se propaga por sync como tombstone. */
 export async function deleteLookup(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`DELETE FROM lookup_values WHERE id = ?`, [id]);
+  const now = new Date().toISOString();
+  await db.runAsync(`UPDATE lookup_values SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
+  bumpVersion('catalog');
 }

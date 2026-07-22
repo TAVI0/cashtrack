@@ -22,6 +22,8 @@ import {
 } from 'react-native';
 import type { Session } from '@supabase/supabase-js';
 import { supabase, isSupabaseConfigured } from '../lib/supabase';
+import { setCurrentUserId } from '../lib/session';
+import { runSync } from '../lib/sync';
 import { colors } from '../lib/theme';
 
 export default function AuthGate({ children }: { children: React.ReactNode }) {
@@ -32,10 +34,14 @@ export default function AuthGate({ children }: { children: React.ReactNode }) {
     if (!supabase) return;
     supabase.auth.getSession().then(({ data }) => {
       setSession(data.session);
+      setCurrentUserId(data.session?.user.id ?? null);
       setLoading(false);
+      if (data.session) runSync().catch(() => null);
     });
     const { data: sub } = supabase.auth.onAuthStateChange((_event, s) => {
       setSession(s);
+      setCurrentUserId(s?.user.id ?? null);
+      if (s) runSync().catch(() => null);
     });
     return () => sub.subscription.unsubscribe();
   }, []);

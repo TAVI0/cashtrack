@@ -115,6 +115,7 @@ const MIGRATIONS: Migration[] = [
   { version: 13, up: migrateV13 },
   { version: 14, up: migrateV14 },
   { version: 15, up: migrateV15 },
+  { version: 16, up: migrateV16 },
 ];
 
 // ---------------------------------------------------------------------------
@@ -587,4 +588,52 @@ async function migrateV14(db: SQLiteDatabase): Promise<void> {
  */
 async function migrateV15(db: SQLiteDatabase): Promise<void> {
   await db.execAsync(`ALTER TABLE events ADD COLUMN color TEXT;`);
+}
+
+/**
+ * Prepara el schema local para sync multi-dispositivo (datos, sin imágenes):
+ * - `deleted_at` (soft-delete) en toda tabla sincronizable — un DELETE físico
+ *   es invisible para un cursor `updated_at >`, así que los borrados pasan a
+ *   ser tombstones.
+ * - `updated_at` en las tablas que todavía no lo tenían, con backfill.
+ * - `sync_state`: cursores locales de push/pull por tabla (reemplaza en la
+ *   práctica a `sync_log`, que queda sin tocar por las dudas).
+ * Aditiva — no borra ni reshapea nada existente.
+ */
+async function migrateV16(db: SQLiteDatabase): Promise<void> {
+  await db.execAsync(`ALTER TABLE receipts ADD COLUMN deleted_at TEXT;`);
+
+  await db.execAsync(`ALTER TABLE tags ADD COLUMN deleted_at TEXT;`);
+  await db.execAsync(`ALTER TABLE tags ADD COLUMN updated_at TEXT;`);
+  await db.execAsync(`UPDATE tags SET updated_at = COALESCE(updated_at, datetime('now'));`);
+
+  await db.execAsync(`ALTER TABLE aliases ADD COLUMN deleted_at TEXT;`);
+  await db.execAsync(`ALTER TABLE aliases ADD COLUMN updated_at TEXT;`);
+  await db.execAsync(`UPDATE aliases SET updated_at = COALESCE(updated_at, created_at, datetime('now'));`);
+
+  await db.execAsync(`ALTER TABLE events ADD COLUMN deleted_at TEXT;`);
+  await db.execAsync(`ALTER TABLE events ADD COLUMN updated_at TEXT;`);
+  await db.execAsync(`UPDATE events SET updated_at = COALESCE(updated_at, created_at, datetime('now'));`);
+
+  await db.execAsync(`ALTER TABLE budgets ADD COLUMN deleted_at TEXT;`);
+  await db.execAsync(`ALTER TABLE recurring_reminders ADD COLUMN deleted_at TEXT;`);
+
+  await db.execAsync(`ALTER TABLE lookup_values ADD COLUMN deleted_at TEXT;`);
+  await db.execAsync(`ALTER TABLE lookup_values ADD COLUMN updated_at TEXT;`);
+  await db.execAsync(`UPDATE lookup_values SET updated_at = COALESCE(updated_at, datetime('now'));`);
+
+  await db.execAsync(`
+    CREATE TABLE IF NOT EXISTS sync_state (
+      table_name      TEXT PRIMARY KEY,
+      last_pushed_at  TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z',
+      last_pulled_at  TEXT NOT NULL DEFAULT '1970-01-01T00:00:00.000Z'
+    );
+  `);
+  const SYNCABLE_TABLES = [
+    'receipts', 'tags', 'aliases', 'events',
+    'budgets', 'recurring_reminders', 'lookup_values',
+  ];
+  for (const table of SYNCABLE_TABLES) {
+    await db.runAsync(`INSERT OR IGNORE INTO sync_state (table_name) VALUES (?)`, [table]);
+  }
 }

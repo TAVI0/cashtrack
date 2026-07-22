@@ -35,7 +35,7 @@ export interface RecurringInput {
 export async function listRecurring(): Promise<RecurringReminder[]> {
   const db = await getDb();
   return db.getAllAsync<RecurringReminder>(
-    `SELECT * FROM recurring_reminders ORDER BY day_of_month ASC, label COLLATE NOCASE ASC`,
+    `SELECT * FROM recurring_reminders WHERE deleted_at IS NULL ORDER BY day_of_month ASC, label COLLATE NOCASE ASC`,
     [],
   );
 }
@@ -44,7 +44,7 @@ export async function listRecurring(): Promise<RecurringReminder[]> {
 export async function listEnabledRecurring(): Promise<RecurringReminder[]> {
   const db = await getDb();
   return db.getAllAsync<RecurringReminder>(
-    `SELECT * FROM recurring_reminders WHERE enabled = 1 ORDER BY day_of_month ASC`,
+    `SELECT * FROM recurring_reminders WHERE enabled = 1 AND deleted_at IS NULL ORDER BY day_of_month ASC`,
     [],
   );
 }
@@ -90,9 +90,11 @@ export async function updateRecurring(
   bumpVersion('catalog');
 }
 
+/** Borra (soft-delete) un recordatorio — se propaga por sync como tombstone. */
 export async function deleteRecurring(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`DELETE FROM recurring_reminders WHERE id = ?`, [id]);
+  const now = new Date().toISOString();
+  await db.runAsync(`UPDATE recurring_reminders SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
   bumpVersion('catalog');
 }
 

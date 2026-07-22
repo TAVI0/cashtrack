@@ -24,7 +24,7 @@ export interface Budget {
 export async function listBudgets(): Promise<Budget[]> {
   const db = await getDb();
   return db.getAllAsync<Budget>(
-    `SELECT * FROM budgets ORDER BY tag_name COLLATE NOCASE ASC`,
+    `SELECT * FROM budgets WHERE deleted_at IS NULL ORDER BY tag_name COLLATE NOCASE ASC`,
     [],
   );
 }
@@ -38,13 +38,19 @@ export async function upsertBudget(tagName: string, amount: number): Promise<voi
   const name = tagName.trim();
   if (!name) return;
 
+  const now = new Date().toISOString();
+
   if (!(amount > 0)) {
-    await db.runAsync(`DELETE FROM budgets WHERE tag_name = ? COLLATE NOCASE`, [name]);
+    await db.runAsync(
+      `UPDATE budgets SET deleted_at = ?, updated_at = ? WHERE tag_name = ? COLLATE NOCASE`,
+      [now, now, name],
+    );
     bumpVersion('catalog');
     return;
   }
 
-  const now = new Date().toISOString();
+  // Ojo: matchea también budgets soft-borrados con el mismo tag_name (la
+  // columna es UNIQUE) — reviven en vez de chocar con la constraint.
   const existing = await db.getFirstAsync<{ id: string }>(
     `SELECT id FROM budgets WHERE tag_name = ? COLLATE NOCASE LIMIT 1`,
     [name],
@@ -52,7 +58,7 @@ export async function upsertBudget(tagName: string, amount: number): Promise<voi
 
   if (existing) {
     await db.runAsync(
-      `UPDATE budgets SET amount = ?, updated_at = ? WHERE id = ?`,
+      `UPDATE budgets SET amount = ?, updated_at = ?, deleted_at = NULL WHERE id = ?`,
       [amount, now, existing.id],
     );
   } else {
@@ -65,9 +71,10 @@ export async function upsertBudget(tagName: string, amount: number): Promise<voi
   bumpVersion('catalog');
 }
 
-/** Deletes a budget by id. */
+/** Borra (soft-delete) un budget por id — se propaga por sync como tombstone. */
 export async function deleteBudget(id: string): Promise<void> {
   const db = await getDb();
-  await db.runAsync(`DELETE FROM budgets WHERE id = ?`, [id]);
+  const now = new Date().toISOString();
+  await db.runAsync(`UPDATE budgets SET deleted_at = ?, updated_at = ? WHERE id = ?`, [now, now, id]);
   bumpVersion('catalog');
 }

@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator,
   Image,
   StyleSheet,
@@ -18,6 +17,7 @@ import { Picker } from '@react-native-picker/picker';
 import { Ionicons } from '@expo/vector-icons';
 import { useLocalSearchParams, useRouter, useNavigation } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { alert } from '../../lib/dialog';
 import { getReceipt, updateReceipt, confirmReceipt, ignoreReceipt, restoreReceipt } from '../../lib/receipts';
 import { schedulePendingReminderIfNeeded } from '../../lib/notifications';
 import { listLookups, type LookupValue } from '../../lib/lookups';
@@ -236,7 +236,7 @@ export default function ReceiptDetailScreen() {
       await updateReceipt(id, { event_id: eventId });
       setReceipt({ ...receipt, event_id: eventId });
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
@@ -299,7 +299,7 @@ export default function ReceiptDetailScreen() {
     const sub = (navigation as any).addListener('beforeRemove', (e: any) => {
       if (skipGuardRef.current || saving || !isDirty) return;
       e.preventDefault();
-      Alert.alert(
+      alert(
         'Cambios sin guardar',
         'Tenés cambios sin guardar en este comprobante.',
         [
@@ -346,7 +346,7 @@ export default function ReceiptDetailScreen() {
       setNewAliasName('');
       reloadAliases();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
@@ -371,7 +371,7 @@ export default function ReceiptDetailScreen() {
       });
       return true;
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
       return false;
     } finally {
       setSaving(false);
@@ -396,7 +396,7 @@ export default function ReceiptDetailScreen() {
   function handleCancelEdit() {
     if (!receipt) return;
     if (isDirty) {
-      Alert.alert('Descartar cambios', '¿Descartar los cambios sin guardar?', [
+      alert('Descartar cambios', '¿Descartar los cambios sin guardar?', [
         { text: 'Seguir editando', style: 'cancel' },
         {
           text: 'Descartar',
@@ -422,7 +422,7 @@ export default function ReceiptDetailScreen() {
       skipGuardRef.current = true;
       router.back();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     } finally {
       setSaving(false);
     }
@@ -430,7 +430,7 @@ export default function ReceiptDetailScreen() {
 
   async function handleIgnore() {
     if (!id) return;
-    Alert.alert(
+    alert(
       'Ignorar comprobante',
       '¿Seguro que querés ignorar este comprobante?',
       [
@@ -446,7 +446,7 @@ export default function ReceiptDetailScreen() {
               skipGuardRef.current = true;
               router.back();
             } catch (err) {
-              Alert.alert('Error', (err as Error).message);
+              alert('Error', (err as Error).message);
             } finally {
               setSaving(false);
             }
@@ -465,7 +465,7 @@ export default function ReceiptDetailScreen() {
       skipGuardRef.current = true;
       router.back();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     } finally {
       setSaving(false);
     }

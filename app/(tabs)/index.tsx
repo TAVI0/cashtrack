@@ -6,11 +6,11 @@ import {
   ScrollView,
   RefreshControl,
   TouchableOpacity,
-  Alert,
   Modal,
   Pressable,
 } from 'react-native';
 import { colors } from '../../lib/theme';
+import { alert } from '../../lib/dialog';
 import { useState, useCallback, useRef } from 'react';
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -107,7 +107,7 @@ export default function DashboardScreen() {
       setEditingEvent(null);
       await loadData();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
@@ -134,7 +134,7 @@ export default function DashboardScreen() {
       `Creado: ${fmtEventDate(e.created_at)}`,
       ...(e.closed_at ? [`Cerrado: ${fmtEventDate(e.closed_at)}`] : []),
     ];
-    Alert.alert(e.name, lines.join('\n'), [
+    alert(e.name, lines.join('\n'), [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Editar', onPress: () => openEventForm(e) },
       {
@@ -170,7 +170,7 @@ export default function DashboardScreen() {
     setAddOpen(false);
     const perm = await ImagePicker.requestCameraPermissionsAsync();
     if (perm.status !== 'granted') {
-      Alert.alert('Permiso denegado', 'Para tomar fotos necesitás autorizar el acceso a la cámara.');
+      alert('Permiso denegado', 'Para tomar fotos necesitás autorizar el acceso a la cámara.');
       return;
     }
     const r = await ImagePicker.launchCameraAsync({ mediaTypes: ['images'], quality: 0.8 });
@@ -181,7 +181,7 @@ export default function DashboardScreen() {
     setAddOpen(false);
     const perm = await ImagePicker.requestMediaLibraryPermissionsAsync();
     if (perm.status !== 'granted') {
-      Alert.alert('Permiso denegado', 'Para elegir imágenes necesitás autorizar el acceso a la galería.');
+      alert('Permiso denegado', 'Para elegir imágenes necesitás autorizar el acceso a la galería.');
       return;
     }
     const r = await ImagePicker.launchImageLibraryAsync({
@@ -196,7 +196,7 @@ export default function DashboardScreen() {
   }
 
   function handleClearAll() {
-    Alert.alert(
+    alert(
       'Limpiar todo',
       '¿Seguro que querés borrar todos los comprobantes? Esta acción no se puede deshacer.',
       [

@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator,
   StyleSheet,
   Platform,
@@ -16,6 +15,7 @@ import { useRouter } from 'expo-router';
 import { shareReceiptsCsv } from '../lib/export';
 import type { Status } from '../lib/types';
 import { colors } from '../lib/theme';
+import { alert } from '../lib/dialog';
 
 type StatusFilter = Status | '';
 
@@ -36,7 +36,7 @@ export default function ExportScreen() {
         status: status ? (status as Status) : undefined,
       });
     } catch (err) {
-      Alert.alert('Error al exportar', (err as Error).message);
+      alert('Error al exportar', (err as Error).message);
     } finally {
       setLoading(false);
     }

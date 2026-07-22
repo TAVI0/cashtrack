@@ -5,12 +5,12 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   ActivityIndicator,
   StyleSheet,
   KeyboardAvoidingView,
 } from 'react-native';
 import { useRouter } from 'expo-router';
+import { alert } from '../../lib/dialog';
 import { createManualReceipt } from '../../lib/receipts';
 import { getActiveEvent, type Event } from '../../lib/eventsRepo';
 import { Ionicons } from '@expo/vector-icons';
@@ -64,7 +64,7 @@ export default function NewReceiptScreen() {
       // Navigate to the newly-created receipt so user can review it
       router.replace(`/receipt/${id}`);
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     } finally {
       setSaving(false);
     }

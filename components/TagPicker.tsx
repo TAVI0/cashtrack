@@ -13,11 +13,11 @@ import {
   Modal,
   StyleSheet,
   ActivityIndicator,
-  Alert,
   KeyboardAvoidingView,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
+import { alert } from '../lib/dialog';
 import { listTags, createTag, type Tag } from '../lib/tagsRepo';
 
 interface Props {
@@ -73,7 +73,7 @@ export default function TagPicker({ selected, onChange, onOpenChange }: Props) {
       onChange([...selected, newTag.name]);
       setSearch('');
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     } finally {
       setCreating(false);
     }

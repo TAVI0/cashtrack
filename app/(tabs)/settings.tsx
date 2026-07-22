@@ -5,7 +5,6 @@ import {
   TextInput,
   TouchableOpacity,
   ScrollView,
-  Alert,
   Modal,
   StyleSheet,
   Switch,
@@ -16,6 +15,7 @@ import {
 import { useFocusEffect, useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../../lib/theme';
+import { alert } from '../../lib/dialog';
 import { useHideAmounts } from '../../lib/hideAmounts';
 import { importDatabase } from '../../lib/importDb';
 import { shareDatabaseBackup } from '../../lib/export';
@@ -150,12 +150,12 @@ function TagSection() {
       setModal(null);
       load();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
   function confirmDelete(item: Tag) {
-    Alert.alert(
+    alert(
       'Eliminar etiqueta',
       `¿Eliminás "${item.name}"?`,
       [
@@ -233,7 +233,7 @@ function LookupSection({ kind, title }: LookupSectionProps) {
   }
 
   function confirmDelete(item: LookupValue) {
-    Alert.alert(
+    alert(
       `Eliminar`,
       `¿Eliminás "${item.label}"?`,
       [
@@ -307,7 +307,7 @@ function AliasSection() {
       setAliasModal(null);
       load();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
@@ -325,7 +325,7 @@ function AliasSection() {
   }
 
   function confirmDeleteAlias(item: AliasWithNames) {
-    Alert.alert(
+    alert(
       'Eliminar alias',
       `¿Eliminás "${item.alias}" y todos sus nombres asociados?`,
       [
@@ -474,14 +474,14 @@ function DataSection() {
     try {
       await shareDatabaseBackup();
     } catch (err) {
-      Alert.alert('Error al exportar', (err as Error).message);
+      alert('Error al exportar', (err as Error).message);
     } finally {
       setExporting(false);
     }
   }
 
   function handleImport() {
-    Alert.alert(
+    alert(
       'Importar base de datos',
       'Esto va a REEMPLAZAR todos los datos actuales por los del archivo que elijas. Se hace un backup automático por si algo falla, pero la acción no se puede deshacer manualmente. ¿Continuar?',
       [
@@ -494,12 +494,12 @@ function DataSection() {
             try {
               const res = await importDatabase();
               if (res.status === 'canceled') return;
-              Alert.alert(
+              alert(
                 'Base importada',
                 'Los datos se cargaron correctamente. Si alguna pantalla no se actualiza, reiniciá la app.',
               );
             } catch (err) {
-              Alert.alert('Error al importar', (err as Error).message);
+              alert('Error al importar', (err as Error).message);
             } finally {
               setImporting(false);
             }
@@ -680,7 +680,7 @@ function RecurringSection() {
   }
 
   function confirmDelete(item: RecurringReminder) {
-    Alert.alert('Eliminar recordatorio', `¿Eliminás "${item.label}"?`, [
+    alert('Eliminar recordatorio', `¿Eliminás "${item.label}"?`, [
       { text: 'Cancelar', style: 'cancel' },
       { text: 'Eliminar', style: 'destructive', onPress: async () => { await deleteRecurring(item.id); afterChange(); } },
     ]);
@@ -748,10 +748,10 @@ function RecurringModal({
 
   async function save() {
     const trimmed = label.trim();
-    if (!trimmed) { Alert.alert('Falta el nombre', 'Poné un nombre para el recordatorio.'); return; }
+    if (!trimmed) { alert('Falta el nombre', 'Poné un nombre para el recordatorio.'); return; }
     const dayNum = parseInt(day, 10);
     if (!Number.isFinite(dayNum) || dayNum < 1 || dayNum > 31) {
-      Alert.alert('Día inválido', 'El día del mes tiene que estar entre 1 y 31.');
+      alert('Día inválido', 'El día del mes tiene que estar entre 1 y 31.');
       return;
     }
     const amountNum = parseAmount(amount);
@@ -763,7 +763,7 @@ function RecurringModal({
       }
       onSaved();
     } catch (err) {
-      Alert.alert('Error', (err as Error).message);
+      alert('Error', (err as Error).message);
     }
   }
 
@@ -912,7 +912,7 @@ function AccountSection() {
   if (!isSupabaseConfigured) return null;
 
   function handleSignOut() {
-    Alert.alert('Cerrar sesión', '¿Cerrar la sesión en este dispositivo?', [
+    alert('Cerrar sesión', '¿Cerrar la sesión en este dispositivo?', [
       { text: 'Cancelar', style: 'cancel' },
       {
         text: 'Cerrar sesión',

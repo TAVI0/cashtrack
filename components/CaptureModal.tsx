@@ -7,7 +7,6 @@ import {
   TouchableOpacity,
   Image,
   ActivityIndicator,
-  Alert,
   StyleSheet,
   Platform,
   KeyboardAvoidingView,
@@ -20,6 +19,7 @@ import { v4 as uuidv4 } from 'uuid';
 import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { colors } from '../lib/theme';
+import { alert } from '../lib/dialog';
 import { extractReceipt } from '../lib/extractReceipt';
 import { insertReceipt, findRecentDuplicate, findReceiptByImageHash } from '../lib/receipts';
 import { hashImageBase64 } from '../lib/imageHash';
@@ -67,9 +67,10 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
   const [tagPickerOpen, setTagPickerOpen] = useState(false);
   const insets = useSafeAreaInsets();
 
-  // Evento activo ("el de hoy"): pre-marca el checkbox para toda la tanda.
+  // Evento activo ("el de hoy"): pre-marca el checkbox de cada imagen,
+  // pero cada una se puede destildar individualmente (no es un toggle grupal).
   const [activeEvent, setActiveEvent] = useState<Event | null>(null);
-  const [includeInEvent, setIncludeInEvent] = useState(true);
+  const [includeInEventByImage, setIncludeInEventByImage] = useState<boolean[]>([]);
 
   // Ancho de envío configurado en Ajustes → Captura (se persiste por
   // comprobante en ai_image_width para saber cómo viajó cada imagen).
@@ -82,7 +83,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       setTagsByImage(uris.map(() => []));
       setCurrentIndex(0);
       setProgress(null);
-      setIncludeInEvent(true);
+      setIncludeInEventByImage(uris.map(() => true));
       getActiveEvent()
         .then(setActiveEvent)
         .catch(() => setActiveEvent(null));
@@ -109,6 +110,14 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     });
   }
 
+  function toggleIncludeInEventAt(idx: number) {
+    setIncludeInEventByImage((prev) => {
+      const next = [...prev];
+      next[idx] = !next[idx];
+      return next;
+    });
+  }
+
   function goPrev() {
     if (currentIndex > 0) setCurrentIndex(currentIndex - 1);
   }
@@ -116,7 +125,12 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     if (currentIndex < total - 1) setCurrentIndex(currentIndex + 1);
   }
 
-  async function processOne(uri: string, note: string, tags: string[]): Promise<ProcessOutcome> {
+  async function processOne(
+    uri: string,
+    note: string,
+    tags: string[],
+    includeInEvent: boolean,
+  ): Promise<ProcessOutcome> {
     try {
       const manipulated = await ImageManipulator.manipulateAsync(
         uri,
@@ -136,7 +150,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         const dupAmount =
           exactDup.amount !== null ? formatMoney(exactDup.amount, { currency: exactDup.currency }) : 'sin monto';
         const shouldContinue = await new Promise<boolean>((resolve) => {
-          Alert.alert(
+          alert(
             'Comprobante repetido',
             `Esta imagen exacta ya fue cargada el ${dupDate} (${dupAmount}). ¿Procesar igual?`,
             [
@@ -159,7 +173,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       if (duplicate) {
         const dupDate = duplicate.created_at.slice(0, 10).split('-').reverse().join('/');
         const shouldContinue = await new Promise<boolean>((resolve) => {
-          Alert.alert(
+          alert(
             'Posible duplicado',
             `Este comprobante parece igual a uno cargado el ${dupDate}. ¿Cargar igual?`,
             [
@@ -199,7 +213,12 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     const outcomes: ProcessOutcome[] = [];
 
     for (let i = 0; i < uris.length; i++) {
-      const outcome = await processOne(uris[i], notes[i] ?? '', tagsByImage[i] ?? []);
+      const outcome = await processOne(
+        uris[i],
+        notes[i] ?? '',
+        tagsByImage[i] ?? [],
+        includeInEventByImage[i] ?? true,
+      );
       outcomes.push(outcome);
       setProgress({ done: i + 1, total: uris.length });
     }
@@ -215,6 +234,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
     setProgress(null);
     setNotes([]);
     setTagsByImage([]);
+    setIncludeInEventByImage([]);
     setCurrentIndex(0);
 
     // Single-image: navegar al detalle para que el usuario revise/corrija antes de dar por listo.
@@ -225,7 +245,7 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
         router.push({ pathname: '/receipt/[id]', params: { id: o.id, fromCapture: '1' } });
         return;
       } else {
-        Alert.alert('Error al procesar', o.error ?? 'No se pudo procesar el comprobante.');
+        alert('Error al procesar', o.error ?? 'No se pudo procesar el comprobante.');
         onSuccess();
         return;
       }
@@ -237,13 +257,14 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
       `${confirmedCount} confirmados, ${pendingCount} pendientes.`,
     ];
     if (failCount > 0) lines.push(`${failCount} con error.`);
-    Alert.alert('Procesamiento finalizado', lines.join('\n'));
+    alert('Procesamiento finalizado', lines.join('\n'));
     onSuccess();
   }
 
   function handleDiscard() {
     setNotes([]);
     setTagsByImage([]);
+    setIncludeInEventByImage([]);
     setCurrentIndex(0);
     setProgress(null);
     onClose();
@@ -320,14 +341,14 @@ export default function CaptureModal({ visible, pickedUris, onClose, onSuccess }
             {activeEvent && (
               <TouchableOpacity
                 style={styles.eventRow}
-                onPress={() => setIncludeInEvent((v) => !v)}
+                onPress={() => toggleIncludeInEventAt(currentIndex)}
                 activeOpacity={0.7}
                 disabled={loading}
               >
                 <Ionicons
-                  name={includeInEvent ? 'checkbox' : 'square-outline'}
+                  name={includeInEventByImage[currentIndex] ?? true ? 'checkbox' : 'square-outline'}
                   size={20}
-                  color={includeInEvent ? colors.accent : colors.textMuted}
+                  color={includeInEventByImage[currentIndex] ?? true ? colors.accent : colors.textMuted}
                 />
                 <Text style={styles.eventRowText} numberOfLines={1}>
                   Parte de «{activeEvent.name}»

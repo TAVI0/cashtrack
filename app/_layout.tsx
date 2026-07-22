@@ -11,6 +11,7 @@ import {
   scheduleRecurringReminders,
 } from '../lib/notifications';
 import { colors } from '../lib/theme';
+import { DialogHost } from '../lib/dialog';
 import VersionBadge from '../components/VersionBadge';
 import AuthGate from '../components/AuthGate';
 
@@ -44,6 +45,7 @@ export default function RootLayout() {
         />
       </AuthGate>
       <VersionBadge />
+      <DialogHost />
     </View>
   );
 }
